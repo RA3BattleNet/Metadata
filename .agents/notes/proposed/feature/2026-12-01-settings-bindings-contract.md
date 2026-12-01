@@ -63,7 +63,7 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 </Manifest>
 ```
 
-元素顺序：`Settings` 放在 `Mod` 的 `Style` 之后、`Packages` 之前；`SettingsBindings` 放在 `Manifest` 的 `Dependencies` 之后、`SubManifest` 之前。旧清单没有这两个节点时行为不变。
+元素顺序：`Settings` 放在 `Mod` 的 `Style` 之后、`Packages` 之前；`Injection` 放在 `Manifest` 的 `Dependencies` 之后、`SettingsBindings` 之前；`SettingsBindings` 放在 `Injection` 之后、`SubManifest` 之前。旧清单没有这些节点时行为不变。
 
 `Binding` 字段按 WPF `Binding` 的含义拆开：
 
