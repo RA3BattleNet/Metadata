@@ -47,11 +47,6 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 ```xml
 <Manifest ID="manifest-corona-3260" HashAlgorithm="CRC32C">
     <SettingsBindings>
-        <Binding Source="ClientSetting" Path="ModLanguage"
-                 Target="Language"
-                 Values="zh,en"
-                 FallbackValue="zh" />
-
         <Binding Source="ModSetting" Path="extra-units"
                  Target="Package" />
 
@@ -64,6 +59,8 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 ```
 
 元素顺序：`Settings` 放在 `Mod` 的 `Style` 之后、`Packages` 之前；`Injection` 放在 `Manifest` 的 `Dependencies` 之后、`SettingsBindings` 之前；`SettingsBindings` 放在 `Injection` 之后、`SubManifest` 之前。旧清单没有这些节点时行为不变。
+
+语言默认不写绑定：`ModSkudefContext` 启动时直接读客户端 `ModLanguage`。只有模组想自己选语言时，才声明 `Choice` 并加 `Source="ModSetting"` 的 `Language` 绑定。
 
 `Binding` 字段按 WPF `Binding` 的含义拆开：
 
@@ -106,16 +103,17 @@ Metadata 只校验结构、引用和包的声名关系；插件适配器具体�
 - 模组语言包标记统一写 `zh` / `en`，不再新写 `chs`。
 - 旧清单里的 `chs` 继续可用：`ManifestMountPlanner` 比较前做规范化，`chs -> zh`、`english -> en`。
 - 游戏引擎语言 `chinese_t` / `english` 不改；它只用于 `RA3_chinese_t_1.12.Skudef` 这类文件名，和模组包标记是两套东西。
-- 语言默认直接绑定客户端设置：
+- 语言默认由客户端直接提供：`ModSkudefContext.FromSettings` 已经把 `SettingJson.ModLanguage` 变成 skudef 语言，清单不需要写 `Language` 绑定。
+- 只有确实需要独立语言的模组才声明 `Choice`，并写：
 
 ```xml
-<Binding Source="ClientSetting" Path="ModLanguage"
+<Binding Source="ModSetting" Path="language"
          Target="Language"
          Values="zh,en"
          FallbackValue="zh" />
 ```
 
-只有确实需要独立语言的模组才声明 `Choice`；`Language` 目标直接读取选中项的 `Option@Language`，省略时用 `Option@Value`。新数据里两者通常都是 `zh` / `en`。
+`Language` 目标直接读取选中项的 `Option@Language`，省略时用 `Option@Value`。新数据里两者通常都是 `zh` / `en`。
 
 ### 4. 注入与负载
 
