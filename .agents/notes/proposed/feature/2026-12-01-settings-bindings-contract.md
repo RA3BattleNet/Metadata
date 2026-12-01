@@ -63,6 +63,8 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 </Manifest>
 ```
 
+元素顺序：`Settings` 放在 `Mod` 的 `Style` 之后、`Packages` 之前；`SettingsBindings` 放在 `Manifest` 的 `Dependencies` 之后、`SubManifest` 之前。旧清单没有这两个节点时行为不变。
+
 `Binding` 字段按 WPF `Binding` 的含义拆开：
 
 | 字段 | 含义 | 必填 |
@@ -71,12 +73,12 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 | `Path` | Mod 设置 ID，或客户端设置名 | 是 |
 | `Target` | `Package`、`Language`、`Dll`、`PluginFlag` | 是 |
 | `Ref` | 目标自己的 ID；`Package` 省略时用 `Path`，`Dll`/`PluginFlag` 必填 | 视目标而定 |
-| `Adapter` | `PluginFlag` 的插件字段名 | 视目标而定 |
+| `Flag` | `PluginFlag` 在 `Payload@Adapter` 里的字段名 | 视目标而定 |
 | `When` | 激活条件；布尔默认 `true`，Choice 必须落在 Option 内 | 否 |
 | `FallbackValue` | 源缺失或不在 `Values` 时的回退值 | 否 |
 | `Values` | 允许的源值集合，逗号分隔 | 否 |
 
-`Target` 是闭合枚举，不写 `Skudef.` / `Dll.` 这类字符串前缀。目标种类由枚举决定，`Ref` 只负责该种类内部的 ID；`PluginFlag` 激活时写 `true`，不激活时写 `false`，v1 不支持任意字面值。转换规则由目标种类固定，不接受元数据传入任意转换器名。
+`Target` 是闭合枚举，不写 `Skudef.` / `Dll.` 这类字符串前缀。目标种类由枚举决定，`Ref` 只负责该种类内部的 ID；`PluginFlag` 激活时写 `true`，不激活时写 `false`，v1 不支持任意字面值。转换规则由目标种类固定，不接受元数据传入任意转换器名。`Payload@Adapter` 选负载适配器，`Flag` 选该适配器认识的字段，两者不能混用。
 
 绑定在启动时单向读取，不提供 `TwoWay`。设置界面写 `Settings.json`，不直接改运行期目标。
 
@@ -85,7 +87,7 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 - `Source="ModSetting"` 时，`Path` 必须等于 `Mod/Settings/Boolean@ID` 或 `Mod/Settings/Choice@ID`。
 - `Source="ClientSetting"` 时，`Path` 必须是客户端设置白名单里的键；当前只允许 `ModLanguage`。
 - 每个 `ModSetting` 绑定都要能解析到定义；每个设置定义至少被这个 Mod 的某一个版本绑定引用。根定义是 Mod 级的，旧版本仍可能使用它，所以按 Mod 跨版本检查，而不是要求每个清单都绑定。
-- `(Source, Path, Target, Ref, Adapter, When)` 作为唯一键，重复直接失败。
+- `(Source, Path, Target, Ref, Flag, When)` 作为唯一键，重复直接失败。
 - `When` 必须落在该 Choice 的 Option 内；Boolean 只允许 `true` / `false`。
 
 `Ref` 的对应关系：
@@ -95,7 +97,7 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 | `Package` | Skudef 的 `AddBig@Package`，或旧格式 `File@Package`；省略 `Ref` 时用 `Path` |
 | `Language` | 不使用 `Ref` |
 | `Dll` | `Dependencies/Dll@ID`，且该 DLL 必须声明 `Protocol` |
-| `PluginFlag` | `Dependencies/Dll@ID`，且该 DLL 的 `Payload@Adapter` 认识 `Adapter` |
+| `PluginFlag` | `Dependencies/Dll@ID`，且该 DLL 的 `Payload@Adapter` 认识 `Flag` |
 
 Metadata 只校验结构、引用和包的声名关系；插件适配器具体认识哪些 flag 由 Desktop 的适配器注册表校验，避免客户端每加一个桥接字段就要改元数据仓库。
 
@@ -205,7 +207,7 @@ Desktop 把它冻结在 `installations.xml` 的 `Installations/Installation/Vers
 
 - **旧客户端拿到新数据**：旧客户端不认识 `SettingsBindings`/`Injection`，条件注入和 `zh` 语言包都会失效。必须按“契约 → 客户端 → 数据”的顺序发布。
 - **Path 与定义漂移**：根定义是 Mod 级、绑定是版本级，删除定义会影响旧版本。用“跨版本至少一次引用”校验，并保留旧清单快照。
-- **适配器名与客户端能力漂移**：Metadata 只校验 `Adapter` 非空，Desktop 必须在启动时明确报未知适配器，不能静默忽略。
+- **适配器名与客户端能力漂移**：Metadata 只校验 `Payload@Adapter` 与 `Flag` 非空，Desktop 必须在启动时明确报未知适配器或未知字段，不能静默忽略。
 - **语言别名范围过大**：只把 `chs` 映射到 `zh`、`english` 映射到 `en`；`chinese_t` 属于游戏引擎语言，不能一起吞掉。
 - **继承合并顺序**：`Settings` 需要保序合并，同 ID 同类型原位覆盖；类型不一致必须失败，不能悄悄换成另一种控件。
 
