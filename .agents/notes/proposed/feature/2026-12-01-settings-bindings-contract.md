@@ -48,17 +48,16 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 <Manifest ID="manifest-corona-3260" HashAlgorithm="CRC32C">
     <SettingsBindings>
         <Binding Source="ClientSetting" Path="ModLanguage"
-                 Target="Skudef.Language"
-                 SupportedValues="zh,en"
+                 Target="Language"
+                 Values="zh,en"
                  FallbackValue="zh" />
 
         <Binding Source="ModSetting" Path="extra-units"
-                 Target="Skudef.Package"
-                 TargetRef="extra-units" />
+                 Target="Package" />
 
         <Binding Source="ModSetting" Path="game-mode"
-                 Target="Dll.Inject"
-                 TargetRef="crates"
+                 Target="Dll"
+                 Ref="crates"
                  When="crates" />
     </SettingsBindings>
 </Manifest>
@@ -70,14 +69,14 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 |---|---|---|
 | `Source` | `ModSetting` 或 `ClientSetting` | 是 |
 | `Path` | Mod 设置 ID，或客户端设置名 | 是 |
-| `Target` | `Skudef.Package`、`Skudef.Language`、`Dll.Inject`、`Plugin.Flag` | 是 |
-| `TargetRef` | 包名、DLL 局部 ID | 视目标而定 |
-| `Adapter` | `Plugin.Flag` 的插件字段名 | 视目标而定 |
-| `Value` | 写入目标的值，默认按 `When` / 选中项推导 | 否 |
-| `When` | 条件值；布尔默认 `true`，枚举必须落在 Option 内 | 否 |
-| `Converter` | 命名转换器，例如 `OptionLanguage` | 否 |
-| `FallbackValue` | 源缺失或不在 `SupportedValues` 时的回退值 | 否 |
-| `SupportedValues` | 允许的源值集合，逗号分隔 | 否 |
+| `Target` | `Package`、`Language`、`Dll`、`PluginFlag` | 是 |
+| `Ref` | 目标自己的 ID；`Package` 省略时用 `Path`，`Dll`/`PluginFlag` 必填 | 视目标而定 |
+| `Adapter` | `PluginFlag` 的插件字段名 | 视目标而定 |
+| `When` | 激活条件；布尔默认 `true`，Choice 必须落在 Option 内 | 否 |
+| `FallbackValue` | 源缺失或不在 `Values` 时的回退值 | 否 |
+| `Values` | 允许的源值集合，逗号分隔 | 否 |
+
+`Target` 是闭合枚举，不写 `Skudef.` / `Dll.` 这类字符串前缀。目标种类由枚举决定，`Ref` 只负责该种类内部的 ID；`PluginFlag` 激活时写 `true`，不激活时写 `false`，v1 不支持任意字面值。转换规则由目标种类固定，不接受元数据传入任意转换器名。
 
 绑定在启动时单向读取，不提供 `TwoWay`。设置界面写 `Settings.json`，不直接改运行期目标。
 
@@ -86,17 +85,17 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 - `Source="ModSetting"` 时，`Path` 必须等于 `Mod/Settings/Boolean@ID` 或 `Mod/Settings/Choice@ID`。
 - `Source="ClientSetting"` 时，`Path` 必须是客户端设置白名单里的键；当前只允许 `ModLanguage`。
 - 每个 `ModSetting` 绑定都要能解析到定义；每个设置定义至少被这个 Mod 的某一个版本绑定引用。根定义是 Mod 级的，旧版本仍可能使用它，所以按 Mod 跨版本检查，而不是要求每个清单都绑定。
-- `(Source, Path, Target, TargetRef, Adapter, When)` 作为唯一键，重复直接失败。
+- `(Source, Path, Target, Ref, Adapter, When)` 作为唯一键，重复直接失败。
 - `When` 必须落在该 Choice 的 Option 内；Boolean 只允许 `true` / `false`。
 
-`TargetRef` 的对应关系：
+`Ref` 的对应关系：
 
-| Target | `TargetRef` 必须对应 |
+| Target | `Ref` 必须对应 |
 |---|---|
-| `Skudef.Package` | Skudef 的 `AddBig@Package`，或旧格式 `File@Package` |
-| `Skudef.Language` | 不使用 `TargetRef` |
-| `Dll.Inject` | `Dependencies/Dll@ID`，且该 DLL 必须声明 `Protocol` |
-| `Plugin.Flag` | `Dependencies/Dll@ID`，且该 DLL 的 `Payload@Adapter` 认识 `Adapter` |
+| `Package` | Skudef 的 `AddBig@Package`，或旧格式 `File@Package`；省略 `Ref` 时用 `Path` |
+| `Language` | 不使用 `Ref` |
+| `Dll` | `Dependencies/Dll@ID`，且该 DLL 必须声明 `Protocol` |
+| `PluginFlag` | `Dependencies/Dll@ID`，且该 DLL 的 `Payload@Adapter` 认识 `Adapter` |
 
 Metadata 只校验结构、引用和包的声名关系；插件适配器具体认识哪些 flag 由 Desktop 的适配器注册表校验，避免客户端每加一个桥接字段就要改元数据仓库。
 
@@ -109,12 +108,12 @@ Metadata 只校验结构、引用和包的声名关系；插件适配器具体�
 
 ```xml
 <Binding Source="ClientSetting" Path="ModLanguage"
-         Target="Skudef.Language"
-         SupportedValues="zh,en"
+         Target="Language"
+         Values="zh,en"
          FallbackValue="zh" />
 ```
 
-只有确实需要独立语言的模组才声明 `Choice`，并用 `Converter="OptionLanguage"` 把 `Option@Value` 映射到 `Option@Language`。新数据里两者通常都是 `zh` / `en`，`Option@Language` 可省略，省略时用 `Value`。
+只有确实需要独立语言的模组才声明 `Choice`；`Language` 目标直接读取选中项的 `Option@Language`，省略时用 `Option@Value`。新数据里两者通常都是 `zh` / `en`。
 
 ### 4. 注入与负载
 
@@ -144,7 +143,7 @@ Metadata 只校验结构、引用和包的声名关系；插件适配器具体�
 - `Protocol` 只允许 `lyi-plugin`、`easyhook`；未知协议构建失败。
 - 同一清单最多一个 `lyi-plugin` 注入目标。
 - `Payload@Adapter` 决定 Desktop 生成哪种 JSON；`Profile` 区分同一适配器的不同模组规则（例如 `corona-lua` 的 `Corona` / `ArmorRush`）。
-- 无条件注入放 `<Injection>`；由设置决定是否注入的放 `<SettingsBindings Target="Dll.Inject">`。
+- 无条件注入放 `<Injection>`；由设置决定是否注入的放 `<SettingsBindings Target="Dll">`。`Dll` 绑定命中即视为注入，同一 DLL 不需要再写 `<InjectDll>`。
 - `Dll/CustomData` 仍然只表示 DLL 运行参数（当前仅 `utf8` + `log-file`），不当作设置项。
 
 ### 5. 安装快照
@@ -183,7 +182,7 @@ Desktop 把它冻结在 `installations.xml` 的 `Installations/Installation/Vers
 - 新分支：Metadata `feat/settings-bindings`，Desktop `feat/settings-bindings`。
 - Metadata PR #22 不合并、不 force-push；新 PR 描述里链接它作为参考。
 - Desktop PR #19 同样由新 PR 取代。
-- Desktop PR #194 先合并；新的设置 PR 再把 `ModPluginConfiguration.IsResurrection` 和两个全局诊断字段改为 `Protocol` + `Payload@Adapter` + `Plugin.Flag`。
+- Desktop PR #194 先合并；新的设置 PR 再把 `ModPluginConfiguration.IsResurrection` 和两个全局诊断字段改为 `Protocol` + `Payload@Adapter` + `PluginFlag`。
 
 ## Acceptance criteria
 
@@ -194,8 +193,8 @@ Desktop 把它冻结在 `installations.xml` 的 `Installations/Installation/Vers
   - `Path` 找不到设置定义；
   - `When` 不在 Option 内；
   - 重复绑定键；
-  - `Skudef.Package` 的 `TargetRef` 没有被任何 Skudef/File 声明；
-  - `Dll.Inject` 的 `TargetRef` 不是依赖 DLL 或没有 `Protocol`；
+  - `Package` 的 `Ref` 没有被任何 Skudef/File 声明；
+  - `Dll` 的 `Ref` 不是依赖 DLL 或没有 `Protocol`；
   - 同一清单两个 `lyi-plugin`；
   - 设置定义没有被任何版本引用。
 - `chs` 旧清单在 `zh` 上下文下仍能挂载语言包。
@@ -212,6 +211,9 @@ Desktop 把它冻结在 `installations.xml` 的 `Installations/Installation/Vers
 
 ## Alternatives considered
 
+- **用全局唯一 ID 直接写 `Target="enhancer"`**：调用处最短，但要求每个目标都是带 ID 的声明对象。当前包只是 `AddBig@Package` / `File@Package` 上的字符串，语言是单例，没有可引用的目标对象；要这么做就得新增目标注册表并给包、语言补 ID，重复且容易和 DLL ID 撞名，所以 v1 用闭合枚举加 `Ref`。
+- **把条件直接写在目标元素上（`<Dll WhenSetting="...">`）**：省掉绑定表，但一个目标可能有多个条件、一个设置也可能控制多个目标，条件会散在 `AddBig`、`Dll`、`Payload` 里，校验和界面都更难，所以不选。
+- **按设置 ID 分组（`<Setting Ref="..."><Package .../></Setting>`）**：能去掉 `Source`/`Path` 重复，元素名天然就是目标种类；但和 WPF 扁平 `Binding` 的写法不同，每种目标要有自己的子元素和解析器，v1 先保留扁平绑定，目标种类继续增加时再评估。
 - **保留 `SettingRef`，只做重命名**：改动最小，旧 PR 逻辑基本能用；但每加一种运行目标都要加动作元素，客户端设置、插件 JSON 字段会继续变成特例，所以不选。
 - **把语言做成每个模组自己的 Choice**：界面可控，但和客户端全局语言重复，参考启动器也一直是全局语言；默认改为 `ClientSetting`，只有独立语言模组才声明 Choice。
 - **保留 `chs` 作为规范值**：不用改客户端默认值和测试；但 `chs` 是拼音缩写，和客户端 UI 的 `zh`/`en`、游戏语言的 `chinese_t`/`english` 都不一致，长期会继续混用，所以改成 `zh`/`en` 并保留旧值别名。
