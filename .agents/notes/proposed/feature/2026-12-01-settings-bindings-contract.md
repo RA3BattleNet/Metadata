@@ -96,6 +96,12 @@ Desktop PR #19 也落后 355 个提交，旧的 `InstallationRecord.InstalledSet
 | `Dll` | `Dependencies/Dll@ID`，且该 DLL 必须声明 `Protocol` |
 | `PluginFlag` | `Dependencies/Dll@ID`，且该 DLL 的 `Payload@Adapter` 认识 `Flag` |
 
+设置与启动选项分开：
+
+- `SettingsBindings` 只绑定持久设置（`Settings.json`）。
+- 一次性启动选项（例如 Corona 的 `world-builder`）不是设置，不写进 `Mod/Settings`，也不写 Binding；启动入口直接把包名加入 `ModSkudefContext.Packages`。
+- 以后如果要做统一的启动选项声明，另加 `Manifest/LaunchOptions`，不要混进 `Settings`。
+
 Metadata 只校验结构、引用和包的声名关系；插件适配器具体认识哪些 flag 由 Desktop 的适配器注册表校验，避免客户端每加一个桥接字段就要改元数据仓库。
 
 ### 3. 语言标记统一为 zh / en
