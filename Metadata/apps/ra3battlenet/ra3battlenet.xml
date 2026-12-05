@@ -25,7 +25,7 @@
         </Packages>
         <Posts/>
     
-        <UpdateKind ID="RA3BattleNet" DisplayName="客户端程序" Current="2.0.0.3"
+        <UpdateKind ID="RA3BattleNet" DisplayName="客户端程序" Current="2.0.1.0"
                     BaseUrl="https://update.ra3battle.net/app/RA3BattleNet/"
                     FallbackBaseUrl="">
             <Updater Version="2.0.0.2"
@@ -40,6 +40,12 @@
                      Size="69382"
                      ReleaseDate="2026-11-14"
                      Commit="v2.0.0.3" />
+            <Updater Version="2.0.1.0"
+                     Source="https://update.ra3battle.net/app/RA3BattleNet/manifests/manifest-2.0.1.0.xml"
+                     Hash="C955C18A3690954D0BD65C705ECD3477"
+                     Size="69382"
+                     ReleaseDate="2026-12-05"
+                     Commit="v2.0.1.0" />
         </UpdateKind>
 
     </Application>
