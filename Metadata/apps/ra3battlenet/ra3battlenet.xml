@@ -9,7 +9,7 @@
     </Includes>
 
     <Application ID="RA3BattleNet">
-        <Version>2.0.0.3</Version>
+        <Version>2.0.1.0</Version>
         <DisplayName Language="zh">红色警戒3战网服务</DisplayName>
         <DisplayName Language="en">Ra3BattleNet</DisplayName>
         <TransferAd>true</TransferAd>
@@ -22,10 +22,14 @@
                 <ReleaseDate>2026-11-14</ReleaseDate>
                 <Manifest>manifest-2.0.0.3</Manifest>
             </Package>
+            <Package Version="2.0.1.0">
+                <ReleaseDate>2026-12-05</ReleaseDate>
+                <Manifest>manifest-2.0.1.0</Manifest>
+            </Package>
         </Packages>
         <Posts/>
     
-        <UpdateKind ID="RA3BattleNet" DisplayName="客户端程序" Current="2.0.0.3"
+        <UpdateKind ID="RA3BattleNet" DisplayName="客户端程序" Current="2.0.1.0"
                     BaseUrl="https://update.ra3battle.net/app/RA3BattleNet/"
                     FallbackBaseUrl="">
             <Updater Version="2.0.0.2"
@@ -40,6 +44,12 @@
                      Size="69382"
                      ReleaseDate="2026-11-14"
                      Commit="v2.0.0.3" />
+            <Updater Version="2.0.1.0"
+                     Source="https://update.ra3battle.net/app/RA3BattleNet/manifests/manifest-2.0.1.0.xml"
+                     Hash="C955C18A3690954D0BD65C705ECD3477"
+                     Size="69382"
+                     ReleaseDate="2026-12-05"
+                     Commit="v2.0.1.0" />
         </UpdateKind>
 
     </Application>

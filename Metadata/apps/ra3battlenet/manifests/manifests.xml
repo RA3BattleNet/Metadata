@@ -9,5 +9,6 @@
         <!-- 注册 Manifest 文件 -->
         <Include Source="2.0.0.2.xml" />
         <Include Source="2.0.0.3.xml" />
+        <Include Source="2.0.1.0.xml" />
     </Includes>
 </Metadata>
