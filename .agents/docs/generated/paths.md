@@ -22,10 +22,12 @@
 
 | 文件 | 行数 |
 |---|---|
+| `Ra3.BattleNet.Metadata/Building/AppUpdateManifestPublisher.cs` | 168 |
 | `Ra3.BattleNet.Metadata/Building/ImagePostProcessor.cs` | 80 |
 | `Ra3.BattleNet.Metadata/Building/ImagingInvoker.cs` | 129 |
+| `Ra3.BattleNet.Metadata/Building/ManifestPatchValidator.cs` | 129 |
 | `Ra3.BattleNet.Metadata/Building/MarkdownValidator.cs` | 88 |
-| `Ra3.BattleNet.Metadata/Building/MetadataBuilder.cs` | 538 |
+| `Ra3.BattleNet.Metadata/Building/MetadataBuilder.cs` | 527 |
 | `Ra3.BattleNet.Metadata/Building/MetadataInheritance.cs` | 304 |
 | `Ra3.BattleNet.Metadata/Building/SchemaValidator.cs` | 132 |
 | `Ra3.BattleNet.Metadata/Building/VariableResolver.cs` | 81 |
@@ -71,10 +73,12 @@
 
 | 文件 | 说明 |
 |---|---|
+| `Ra3.BattleNet.Metadata.Tests/Building/AppUpdateManifestTests.cs` | MSTest 测试 |
 | `Ra3.BattleNet.Metadata.Tests/Building/BuildTests.cs` | MSTest 测试 |
 | `Ra3.BattleNet.Metadata.Tests/Building/ImagingTests.cs` | MSTest 测试 |
 | `Ra3.BattleNet.Metadata.Tests/Building/InheritanceTests.cs` | MSTest 测试 |
 | `Ra3.BattleNet.Metadata.Tests/Building/ManifestParseTests.cs` | MSTest 测试 |
+| `Ra3.BattleNet.Metadata.Tests/Building/ManifestPatchTests.cs` | MSTest 测试 |
 | `Ra3.BattleNet.Metadata.Tests/Building/ManifestRawFingerprintTests.cs` | MSTest 测试 |
 | `Ra3.BattleNet.Metadata.Tests/Building/ManifestValidationTests.cs` | MSTest 测试 |
 | `Ra3.BattleNet.Metadata.Tests/Building/PublishSurfaceTests.cs` | MSTest 测试 |
