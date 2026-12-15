@@ -55,6 +55,60 @@ public class ManifestPatchTests
     }
 
     [TestMethod]
+    [DataRow("HTTP", "BT")]
+    [DataRow("BT", "HTTP")]
+    [DataRow("HTTP", "BT HTTP BT")]
+    [DataRow("BT", "HTTP BT HTTP")]
+    public void Build_PreservesIndependentPatchMirrorsInDeclaredOrder(string fullType, string patchTypes)
+    {
+        using var workspace = new Workspace();
+        var full = Mirror(fullType, "full", 0);
+        var patches = patchTypes.Split(' ').Select((type, i) => Mirror(type, "patch", i)).ToArray();
+        workspace.AddPatch(file =>
+        {
+            var sources = file.Element("Sources")!;
+            var delta = sources.Elements("Source").Last();
+            sources.Elements("Source").First().ReplaceWith(new XElement(full));
+            var patchSources = delta.Element("Patch")!.Element("File")!.Element("Sources")!;
+            patchSources.ReplaceNodes(patches.Select(source => new XElement(source)));
+        });
+
+        MetadataBuilder.Build(workspace.Source, workspace.Output);
+
+        var rootPath = Path.Combine(workspace.Output, "metadata.xml");
+        var leafPath = Path.Combine(workspace.Output, "mod-v2.xml");
+        var publishedFile = XDocument.Load(leafPath).Root!.Element("Manifest")!.Element("File")!;
+        var outer = publishedFile.Element("Sources")!.Elements("Source").ToArray();
+        outer.Select(source => (string)source.Attribute("Type")!).Should().Equal([fullType, "PATCH"],
+            "PATCH must not reorder or change complete-file sources");
+        XNode.DeepEquals(full, outer[0]).Should().BeTrue();
+
+        var artifact = outer[1].Element("Patch")!.Element("File")!;
+        ((string?)artifact.Attribute("Sha256")).Should().Be(PatchHash);
+        ((long?)artifact.Attribute("Size")).Should().Be(6);
+        var builtMirrors = artifact.Element("Sources")!.Elements("Source").ToArray();
+        builtMirrors.Select(source => ((string?)source.Attribute("Type"), (string?)source.Attribute("Url")))
+            .Should().Equal(patches.Select(source => ((string?)source.Attribute("Type"), (string?)source.Attribute("Url"))));
+        builtMirrors.Should().OnlyContain(source => source.Attributes().Count() == 2 && !source.HasElements,
+            "mirrors share the artifact's one size and SHA-256 rather than defining their own");
+
+        var id = MetadataReader.Read(rootPath).Root.Mods().Single().Packages.Single().ManifestId!;
+        var typed = MetadataReader.Read(leafPath, new MetadataSourceOptions { SourceRoot = workspace.Output })
+            .Root.ManifestRegistration(id)!.ToManifestEntry().Files.Single();
+        var original = typed.Sources.Should().ContainSingle().Which;
+        original.Type.Should().Be(fullType);
+        original.Url.Should().Be((string)full.Attribute("Url")!);
+        var rawMirrors = typed.Raw.Find("Sources")!.Children.Single(source => source.Get("Type") == "PATCH")
+            .Find("Patch")!.Find("File")!.Find("Sources")!.Children;
+        rawMirrors.Select(source => (source.Get("Type"), source.Get("Url")))
+            .Should().Equal(patches.Select(source => ((string?)source.Attribute("Type"), (string?)source.Attribute("Url"))));
+    }
+
+    private static XElement Mirror(string type, string role, int index)
+        => new("Source", new XAttribute("Type", type),
+            new XAttribute("Url", $"https://{role}{index}.example.invalid/{role}{(type == "BT" ? ".torrent" : ".bin")}"));
+
+    [TestMethod]
     [DataRow("base-path", "安全的 FileName 和 RelativePath")]
     [DataRow("base-name", "安全的 FileName 和 RelativePath")]
     [DataRow("patch-name", "需要安全的 FileName")]
@@ -72,6 +126,11 @@ public class ManifestPatchTests
     [DataRow("userinfo", "且不含凭据")]
     [DataRow("bt-relative", "绝对地址")]
     [DataRow("long-filename", "需要安全的 FileName")]
+    [DataRow("empty-patch-sources", "XSD")]
+    [DataRow("missing-patch-size", "XSD")]
+    [DataRow("missing-patch-sha", "XSD")]
+    [DataRow("per-mirror-sha", "XSD")]
+    [DataRow("bad-later-mirror", "绝对地址")]
     public void Build_RejectsInvalidPatchAndClearsOutput(string mutation, string error)
     {
         using var workspace = new Workspace();
@@ -106,6 +165,18 @@ public class ManifestPatchTests
                     patch.Element("Sources")!.Element("Source")!.SetAttributeValue("Url", "mods/test.torrent");
                     break;
                 case "long-filename": patch.Element("FileName")!.Value = new string('x', 256); break;
+                case "empty-patch-sources": patch.Element("Sources")!.RemoveNodes(); break;
+                case "missing-patch-size": patch.Attribute("Size")!.Remove(); break;
+                case "missing-patch-sha": patch.Attribute("Sha256")!.Remove(); break;
+                case "per-mirror-sha":
+                    var independent = Mirror("BT", "patch", 1);
+                    independent.SetAttributeValue("Sha256", BaseHash);
+                    patch.Element("Sources")!.Add(independent);
+                    break;
+                case "bad-later-mirror":
+                    patch.Element("Sources")!.Add(new XElement("Source",
+                        new XAttribute("Type", "BT"), new XAttribute("Url", "patch/duplicate.torrent")));
+                    break;
                 case "sizes":
                     file.Attribute("Compression")!.Remove();
                     file.Attribute("DownloadName")!.Remove();
