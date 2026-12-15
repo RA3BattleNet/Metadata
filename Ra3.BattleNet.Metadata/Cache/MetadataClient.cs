@@ -975,7 +975,7 @@ public sealed partial class MetadataClient : IDisposable
 
         async Task Finish(TaskCompletionSource<T> box, Task<T> published)
         {
-            await Task.Yield();
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             try
             {
                 var result = await work(_lifetime.Token).ConfigureAwait(false);

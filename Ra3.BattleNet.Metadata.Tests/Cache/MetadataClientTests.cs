@@ -1003,6 +1003,36 @@ public class MetadataClientTests
         fixture.Calls.Should().BeEmpty();
     }
 
+    [TestMethod]
+    public void LocalReads_OnNonPumpingSynchronizationContext_CompleteWithAndWithoutCache()
+    {
+        using var fixture = Fixture.Create();
+        RunWithNonPumpingSynchronizationContext(() =>
+        {
+            var empty = fixture.Client.OpenSnapshotAsync(RootUrl).GetAwaiter().GetResult();
+            empty.Status.Should().Be(MetadataFreshness.Unavailable);
+            empty.Document.Should().BeNull();
+            fixture.Calls.Should().BeEmpty();
+
+            fixture.Handler.Next = (_, _) => Task.FromResult(Xml(RootXml(), "\"v1\""));
+            var refreshed = fixture.Client.RefreshRootAsync(RootUrl).GetAwaiter().GetResult();
+            refreshed.Status.Should().Be(MetadataFreshness.Fresh);
+            fixture.Calls.Should().ContainSingle();
+
+            var first = fixture.Client.OpenSnapshotAsync(RootUrl);
+            var cached = first.GetAwaiter().GetResult();
+            cached.Status.Should().Be(MetadataFreshness.Stale);
+            cached.Document.Should().NotBeNull();
+            fixture.Calls.Should().ContainSingle();
+
+            var next = fixture.Client.OpenSnapshotAsync(RootUrl);
+            next.Should().NotBeSameAs(first);
+            var reopened = next.GetAwaiter().GetResult();
+            reopened.Status.Should().Be(MetadataFreshness.Stale);
+            reopened.Document.Should().NotBeNull();
+        });
+    }
+
     private static string OtherRootXml() => """
         <?xml version="1.0" encoding="utf-8"?>
         <Metadata SchemaVersion="1.0">
@@ -1167,6 +1197,35 @@ public class MetadataClientTests
 
     private static string NewCache() => Path.Combine(Path.GetTempPath(), "metadata-cache-" + Guid.NewGuid().ToString("N"));
 
+    private static void RunWithNonPumpingSynchronizationContext(Action action)
+    {
+        var outcome = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new NonPumpingSynchronizationContext());
+            try
+            {
+                action();
+                outcome.TrySetResult();
+            }
+            catch (Exception ex)
+            {
+                outcome.TrySetException(ex);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Metadata blocked UI context regression",
+        };
+        thread.Start();
+        outcome.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        thread.Join();
+    }
+
     private static MetadataClient Client(string cache, HttpClient http, TimeSpan? timeout = null) =>
         new(cache, timeout ?? TimeSpan.FromSeconds(30), maxLeafConcurrency: 4, http);
 
@@ -1218,6 +1277,13 @@ public class MetadataClientTests
     }
 
     private sealed record Call(string Uri, bool Conditional);
+
+    private sealed class NonPumpingSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+        }
+    }
 
     private sealed class ScriptedHandler : HttpMessageHandler
     {
