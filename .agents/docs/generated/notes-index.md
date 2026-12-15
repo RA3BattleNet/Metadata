@@ -6,7 +6,7 @@
 
 | 日期 | 状态 | 分类 | 标题 | 问题 |
 |---|---|---|---|---|
-| 2026-12-14 | implemented | feature | [模组补丁与应用更新线并行发布](../../notes/implemented/feature/2026-12-14-parallel-update-manifests.md) | 旧版本消费固定的总清单、普通文件清单和应用更新线。 |
+| 2026-12-14 | implemented | feature | [在原清单兼容模组补丁与应用更新来源](../../notes/implemented/feature/2026-12-14-parallel-update-manifests.md) | 新客户端需要在原清单里识别增量来源； |
 | 2026-11-15 | implemented | architecture | [离线读取按缓存正文现场组合](../../notes/implemented/architecture/2026-11-15-offline-compose-from-cached-bodies.md) | 缓存分两层：原始正文按发布文件树落盘，规范化结果另存 <cacheDir>/.compositions/<key>.xml，键是 SHA256(SourceRoot + "\n" + 入口 URI)。 |
 | 2026-11-15 | implemented | simplification | [Trim the reader, exporter and build surface without changing output](../../notes/implemented/simplification/2026-11-15-reader-surface-trim.md) | The single-format PR already merged reading, exporting and b… |
 | 2026-11-09 | implemented | architecture | [SchemaVersion 由源根声明](../../notes/implemented/architecture/2026-11-09-authored-schema-version.md) | 此前 SchemaVersion 只由构建注入：MetadataBuilder.Build 展平时给每份输出 XML 的根节点写 SchemaVersion 和 ContentRevision，源树自己不带这个属性。 |

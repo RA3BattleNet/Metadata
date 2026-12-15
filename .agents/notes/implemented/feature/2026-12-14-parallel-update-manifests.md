@@ -1,31 +1,26 @@
-# Agent Note: 模组补丁与应用更新线并行发布
+# Agent Note: 在原清单兼容模组补丁与应用更新来源
 
 Status: implemented
 
 ## Problem
 
-旧版本消费固定的总清单、普通文件清单和应用更新线。把补丁或应用更新线直接插进旧叶子，
-会改变旧格式的校验与读取前提。需要在同一次构建提供新的描述，同时保留原下载通路。
+新客户端需要在原清单里识别增量来源；旧客户端还要识别完整下载、原应用更新线和原 Updater 清单。
 
 ## Decision
 
-- 构建只为源目录下两个明确约定的文件使用独立校验；其他 XML 仍走原 XSD。
-- `mod-patches.v1.xml` 绑定已发布模组版本和对应文件，输出带普通清单原始字节摘要的补丁索引。
-  校验基包、补丁和目标指纹声明、补丁来源及大小；压缩完整下载大小与合成目标大小分别处理。
-- `app-update-manifests.v1.xml` 从现有更新线和同版本完整包投影生成。新副本的
-  `Manifest` 包含 `UpdateKind`；旧位置和直接给 Updater 的另一份清单不变。
-- 格式示例见[版本清单参考](../../../docs/references/manifest-and-skudef.md)。
+- 模组用 `File/Sources/Source Type="PATCH"`，不改已有 HTTP/BT。基包声明文件名、相对路径、SHA-256 和大小，补丁走 HTTP/BT，目标的 SHA-256 和安装大小写在外层 File。结构化 PATCH 留在原始节点。
+- App/Content 作者可在首条 `UpdateKind` 开启 `PublishInManifest`。生成器按 Current 找到原 Updater 和完整包叶子，仅在叶子正文追加 `Manifest/Sources/Source Type="UPDATER"`，保留旧根、外链登记和相对地址语义。
+- 详细例子见[版本清单参考](../../../docs/references/manifest-and-skudef.md)。
 
 ## Alternatives considered
 
-- **直接扩展旧清单**：能少一次读取，但旧 schema 对未知来源严格拒绝，旧客户端的兼容性不能靠猜测。
-- **作者手写两套应用更新线**：可相互独立发布，但容易出现版本或下载地址错位；由同一份既有声明生成。
+- **发布独立索引**：更容易保证旧清单字节不变，但需要维护并读取新的发布地址。
+- **让 Updater 解读应用清单**：可以减少 Desktop 的转换，但会改变 Updater 已有协议，不利于兼容。
 
 ## Consequences
 
-没有选择文件时不会发布新索引，旧客户端继续使用现有发布物。不在本变更实际启用索引，
-不替换 Updater XML，也不实现 Desktop 消费、DLL 版本选择或停止双发。
+现有源数据不启用新来源。新增来源需旧客户端回归后再公开发布；旧完整下载和独立 Updater 清单不改。
 
 ## Verification
 
-构建测试覆盖旧 XML 字节不变、普通清单身份绑定、两个可选索引的生成及无效输入时拒绝发布。
+构建测试覆盖原根字节不变、原叶子保留完整下载、投影更新端点一致和错误声明清理输出。

@@ -84,52 +84,61 @@
 
 任一条件不满足就硬失败，输出目录被清空，报错会指出文件和节点。
 
-## 并行发布：模组补丁与应用更新线
+## 原清单兼容扩展：模组补丁与应用更新来源
 
-过渡期既有 `metadata.xml`、版本清单、完整下载地址和 `Application/UpdateKind`
-保持原样。新增产物由同一次 `build` 生成，只有在源目录放入对应配置时才启用，
-不在普通清单里登记或内嵌。现有客户端无需识别新 XML。
+不另建 XML 地址。旧版仍使用原 HTTP/BT 完整下载和原 `metadata.xml` 中的
+`Application/UpdateKind`。在 2.0.1.0 和仍在用的旧客户端通过回归前，不向生产清单启用新来源。
 
 ### 模组单文件补丁
 
-作者可以在源目录直接放置 `mod-patches.v1.xml`（不要写进 `Include`）：
+在现有 `File/Sources` 中保留至少一个 HTTP/BT 完整来源，增加带明确基包名称的 `PATCH`。
+以下指纹和大小仅作格式示例：
 
 ```xml
-<ModPatchCatalog Version="1">
-  <Package ModId="Example" Version="2.0">
-    <Patch RelativePath="/" FileName="example.big" Algorithm="hdiffpatch">
-      <Base Sha256="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" Size="450"/>
-      <Artifact Sha256="BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" Size="6">
-        <Source Type="HTTP" Url="https://example.invalid/example.hdiff"/>
-      </Artifact>
-      <Target Sha256="CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC" Size="500"/>
-    </Patch>
-  </Package>
-</ModPatchCatalog>
+<File Hash="3507CD54" Size="320" Compression="zstd" DownloadName="example.zst"
+      Sha256="FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210"
+      InstalledSize="500">
+  <FileName>example.big</FileName>
+  <RelativePath>/</RelativePath>
+  <KindOf>MOD;</KindOf>
+  <Sources>
+    <Source Type="HTTP" Url="https://example.invalid/example.zst"/>
+    <Source Type="PATCH" Algorithm="HDiffPatch">
+      <Base><File Sha256="0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF" Size="450">
+        <FileName>example-v1.big</FileName><RelativePath>/</RelativePath>
+      </File></Base>
+      <Patch><File Sha256="ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789" Size="6">
+        <FileName>example.hdiff</FileName>
+        <Sources><Source Type="HTTP" Url="https://example.invalid/example.hdiff"/></Sources>
+      </File></Patch>
+    </Source>
+  </Sources>
+</File>
 ```
 
-- 三个指纹分别对应基包的已安装字节、补丁的下载字节、合成目标的已安装字节；示例值不是可下载的补丁。补丁不另包压缩，BT 使用指向 `.torrent` 的 HTTP(S) URL。
-- `RelativePath` 加 `FileName` 必须唯一匹配普通清单中的单文件。保留其完整 HTTP/BT 来源；没有内容哈希或 ZIP 目录产物不支持增量。补丁必须比已知完整下载物小。
-- 构建在同名输出的每个 `Package` 附上 `ManifestId` 和普通发布清单**原始字节**的 `ManifestSha256`，并为 `Patch` 附上原文件的 `LegacyHashAlgorithm`/`LegacyHash`。这些字段由构建器填写，作者不要手写。压缩项的旧 `File@Size` 是下载大小，不用它充当补丁合成目标长度。
-- 消费方从显式配置的同一发布源读取此索引，按模组、版本、清单 ID 和摘要匹配后才能尝试补丁；缺失、失配或不支持时走原完整文件。使用前还要核对真实基包、下载物及合成产物的指纹。
+- 外层 `File` 就是目标。新增的 `Sha256` / `InstalledSize` 校验合成后的安装字节，不改变旧 `Hash` / `Size`；后者的 `Size` 仍是完整下载物长度，压缩时可能不同。
+- `Base/File/FileName` 与 `Base/File/RelativePath` 让客户端先在最近可用的托管版本中按路径和文件名定位，再筛大小和哈希；`/` 表示托管版本根。基包、补丁、目标都用 SHA-256 和字节数。
+- 不支持 ZIP 目录产物、无旧内容哈希的文件、嵌套 PATCH 或补丁比已知完整下载更大（或相等）。补丁不另包压缩。
+- 通用 `ManifestFileEntry.Sources` 仍只供完整下载使用。结构化 PATCH 可从 `ManifestFileEntry.Raw` 中读取；不支持或无基包时，可照旧使用 HTTP/BT。
 
-### App 清单中的更新线
+### App / Content 清单中的 UPDATER 来源
 
-源目录 `app-update-manifests.v1.xml` 是一个可选选择文件，同样不写入 `Include`：
+在源 `Application` 的第一个 `UpdateKind` 上显式开启 `PublishInManifest="true"`。
+构建从这条更新线选择 `Current` 的 Updater 记录及同版本完整包，写进**原 App Manifest 正文**：
 
 ```xml
-<AppUpdateManifestSelection Version="1">
-  <Application ID="RA3BattleNet"/>
-</AppUpdateManifestSelection>
+<Manifest ID="manifest-2.0.1.0" HashAlgorithm="CRC32C">
+  <!-- 原 File 列表不变。 -->
+  <Sources>
+    <Source Type="UPDATER" Version="2.0.1.0"
+            Source="https://update.example.invalid/app/manifests/manifest-2.0.1.0.xml"
+            BaseUrl="https://update.example.invalid/app/"/>
+  </Sources>
+</Manifest>
 ```
 
-构建输出同名的独立 `AppUpdateManifests Version="1"`。每个选中的
-`Application ID="…" Version="…" LegacyManifestSha256="…"` 内包含原完整包
-`Manifest` 的副本，并在该 `Manifest` 内附加旧位置的 `UpdateKind`。
-`Version` 取更新线的 `Current`，并要求有精确匹配的 Updater 条目和完整包清单，
-不临时改选其他版本。相对 `Updater@Source` 仍相对原发布入口 `metadata.xml` 解析，
-不是相对 App 原叶子。Updater 工具本身读取的是该 `Source` 所指的独立更新器清单，
-不读取 Metadata 中的这两种包装格式。
-
-未放置选择文件就不产出新版应用清单。过渡结束前不要删除旧位置的 `UpdateKind`；
-新客户端接入、版本覆盖和停止双发由客户端及发布方另行确认。
+构建按原值投影 `DisplayName`、`FallbackBaseUrl` 及所选 Updater 的 `Hash`、`Size`、
+`ReleaseDate` 和 `Commit`（若声明）。这条来源不手写。构建开关不会出现在发布的
+`Application/UpdateKind` 中；外链 Manifest 登记仍无子节点。相对 `Source` 仍以原
+`metadata.xml` 的网络入口解析，不以叶子清单地址解析。独立 Updater 清单的内容和地址都不改。
+过渡结束前保留旧更新线；当前构建能力不会默认启用新格式。

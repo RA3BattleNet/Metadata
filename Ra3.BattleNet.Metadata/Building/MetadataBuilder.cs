@@ -63,9 +63,7 @@ public static class MetadataBuilder
         {
             var sourceSchema = SchemaValidator.FindSchema(src, SchemaValidator.SourceSchemaFileName)
                 ?? throw new FileNotFoundException($"找不到源树 XSD: {SchemaValidator.SourceSchemaFileName}");
-            var modPatchCatalog = Path.Combine(src, ModPatchCatalogPublisher.FileName);
-            var appUpdateSelection = Path.Combine(src, AppUpdateManifestPublisher.FileName);
-            SchemaValidator.EnsureDirectoryValid(src, sourceSchema, "源树", modPatchCatalog, appUpdateSelection);
+            SchemaValidator.EnsureDirectoryValid(src, sourceSchema, "源树");
             ValidateManifests(src);
 
             var input = MetadataReader.Read(entry, new MetadataSourceOptions
@@ -84,6 +82,8 @@ public static class MetadataBuilder
             CopyIfExists(Path.Combine(src, "edgeone.json"), Path.Combine(dst, "edgeone.json"));
             CopyIfExists(Path.Combine(src, "editor.html"), Path.Combine(dst, "editor.html"));
 
+            AppUpdateManifestPublisher.Publish(flatPath, dst, sourceSchema);
+
             var leftover = FindLeftoverVariables(xmlPaths);
             if (leftover.Count > 0)
                 throw new InvalidOperationException("变量替换后仍有残留: " + string.Join("; ", leftover));
@@ -100,9 +100,7 @@ public static class MetadataBuilder
                 ?? throw new FileNotFoundException($"找不到发布 XSD: {SchemaValidator.PublishSchemaFileName}");
             SchemaValidator.EnsureValid(flatPath, publishSchema, "发布物");
 
-            var published = ValidateHard(flatPath, dst);
-            ModPatchCatalogPublisher.Publish(modPatchCatalog, published, dst);
-            AppUpdateManifestPublisher.Publish(appUpdateSelection, published, dst);
+            ValidateHard(flatPath, dst);
         }
         catch
         {
@@ -133,7 +131,7 @@ public static class MetadataBuilder
             .ToList();
     }
 
-    private static MetadataReadResult ValidateHard(string flatPath, string outputDir)
+    private static void ValidateHard(string flatPath, string outputDir)
     {
         var published = MetadataReader.Read(flatPath);
         var metadata = published.Root;
@@ -192,7 +190,6 @@ public static class MetadataBuilder
 
         if (errors.Count > 0)
             throw new InvalidOperationException("核心构建校验失败:\n- " + string.Join("\n- ", errors));
-        return published;
     }
 
     /// <summary>
@@ -258,6 +255,8 @@ public static class MetadataBuilder
     private static void ValidateManifestNode(XElement manifest, string rel, List<string> errors)
     {
         var id = manifest.Attribute("ID")?.Value ?? string.Empty;
+        if (manifest.Element("Sources") != null)
+            errors.Add($"{rel} (Manifest ID: {id}): 清单级 Sources 只能由 UpdateKind@PublishInManifest 生成");
         var files = manifest.Elements().Where(e => e.Name.LocalName == "File").ToList();
         var algoAttr = manifest.Attribute("HashAlgorithm")?.Value;
         var skudef = manifest.Elements().FirstOrDefault(e => e.Name.LocalName == "Skudef");
@@ -266,6 +265,7 @@ public static class MetadataBuilder
         var isNewFormat = algoAttr != null
             || skudef != null
             || files.Any(f => f.Attribute("RawHash") != null || f.Attribute("RawHashAlgorithm") != null
+                || f.Attribute("Sha256") != null || f.Attribute("InstalledSize") != null
                 || f.Elements().Any(e => e.Name.LocalName == "Sources"));
         if (!isNewFormat)
             return;
@@ -346,29 +346,12 @@ public static class MetadataBuilder
                 .FirstOrDefault(e => e.Name.LocalName == "Sources")?
                 .Elements().Where(e => e.Name.LocalName == "Source").ToList()
                 ?? new List<XElement>();
-            if (sources.Count == 0)
-                errors.Add($"{where}: 缺少 Source（新格式清单每个 File 至少一个来源）");
+            if (!sources.Any(source => (string?)source.Attribute("Type") is "HTTP" or "BT"))
+                errors.Add($"{where}: 缺少 Source（新格式清单每个 File 至少一个 HTTP/BT 完整下载来源）");
 
-            foreach (var source in sources)
-            {
-                var type = (source.Attribute("Type")?.Value ?? string.Empty).Trim().ToUpperInvariant();
-                var url = source.Attribute("Url")?.Value ?? string.Empty;
-                if (type == "BT")
-                {
-                    if (!url.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase))
-                        errors.Add($"{where}: BT 地址必须以 .torrent 结尾: {url}");
-                }
-                else if (type == "HTTP")
-                {
-                    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-                        || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-                        errors.Add($"{where}: HTTP 地址必须是 http/https 绝对地址: {url}");
-                }
-                else
-                {
-                    errors.Add($"{where}: Source Type 非法: {type}");
-                }
-            }
+            ManifestPatchValidator.Validate(file, sources, hash, algo, where, errors);
+            foreach (var source in sources.Where(source => (string?)source.Attribute("Type") != "PATCH"))
+                ManifestPatchValidator.ValidateDownloadSource(source, where, errors);
             if (skudef != null)
             {
                 if (file.Attribute("Mount") != null || file.Attribute("Language") != null || file.Attribute("Package") != null)

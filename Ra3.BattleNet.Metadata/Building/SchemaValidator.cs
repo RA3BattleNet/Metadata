@@ -77,15 +77,11 @@ public static class SchemaValidator
     /// 校验目录下全部 .xml（跳过 .xsd）。
     /// </summary>
     public static IReadOnlyList<string> ValidateDirectory(string directory, string schemaPath)
-        => ValidateDirectory(directory, schemaPath, []);
-
-    private static IReadOnlyList<string> ValidateDirectory(string directory, string schemaPath, IReadOnlyCollection<string> separateCatalogs)
     {
         var errors = new List<string>();
         foreach (var xml in Directory.GetFiles(directory, "*.xml", SearchOption.AllDirectories))
         {
-            if (!separateCatalogs.Contains(xml, StringComparer.Ordinal))
-                errors.AddRange(ValidateFile(xml, schemaPath));
+            errors.AddRange(ValidateFile(xml, schemaPath));
         }
         return errors;
     }
@@ -128,12 +124,7 @@ public static class SchemaValidator
 
     public static void EnsureDirectoryValid(string directory, string schemaPath, string context)
     {
-        EnsureDirectoryValid(directory, schemaPath, context, []);
-    }
-
-    internal static void EnsureDirectoryValid(string directory, string schemaPath, string context, params string[] separateCatalogs)
-    {
-        var errors = ValidateDirectory(directory, schemaPath, separateCatalogs);
+        var errors = ValidateDirectory(directory, schemaPath);
         if (errors.Count > 0)
             throw new InvalidOperationException($"{context} XSD 校验失败:\n- " + string.Join("\n- ", errors));
     }

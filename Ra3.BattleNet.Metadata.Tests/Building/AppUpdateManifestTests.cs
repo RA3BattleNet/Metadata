@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Xml.Linq;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -9,71 +8,65 @@ namespace Ra3.BattleNet.Metadata.Tests;
 public class AppUpdateManifestTests
 {
     [TestMethod]
-    public void Build_ExplicitSelection_ProjectsCurrentKindWithoutChangingLegacyFiles()
+    public void Build_ExplicitSelection_ProjectsOnlyTheSelectedLeafAndPreservesLegacyRoot()
     {
         using var workspace = new TestWorkspace();
         MetadataBuilder.Build(workspace.Source, workspace.Baseline);
-        File.Exists(Path.Combine(workspace.Baseline, AppUpdateManifestPublisher.FileName)).Should().BeFalse();
-
         workspace.SelectApp();
         MetadataBuilder.Build(workspace.Source, workspace.Output);
 
         var baselineFiles = Directory.GetFiles(workspace.Baseline, "*", SearchOption.AllDirectories);
         Directory.GetFiles(workspace.Output, "*", SearchOption.AllDirectories)
             .Select(p => Path.GetRelativePath(workspace.Output, p))
-            .Should().BeEquivalentTo(baselineFiles.Select(p => Path.GetRelativePath(workspace.Baseline, p))
-                .Append(AppUpdateManifestPublisher.FileName));
-        foreach (var path in baselineFiles)
-            File.ReadAllBytes(Path.Combine(workspace.Output, Path.GetRelativePath(workspace.Baseline, path)))
-                .Should().Equal(File.ReadAllBytes(path));
+            .Should().BeEquivalentTo(baselineFiles.Select(p => Path.GetRelativePath(workspace.Baseline, p)));
 
         var oldRoot = Path.Combine(workspace.Output, "metadata.xml");
+        File.ReadAllBytes(oldRoot).Should().Equal(File.ReadAllBytes(Path.Combine(workspace.Baseline, "metadata.xml")));
         var oldMeta = MetadataReader.Read(oldRoot).Root;
         var oldApp = oldMeta.Applications().Single();
-        oldApp.Version.Should().Be("1.0");
+        oldApp.Version.Should().Be("1.0"); // The selected update must follow Current, not Application.Version.
         var oldPackage = oldApp.Package("1.1")!;
-        var oldLeaf = MetadataResourceUri.Resolve(oldRoot, oldMeta.ManifestRegistration(oldPackage.ManifestId!)!.Get("Source")!);
-        var oldManifest = XDocument.Load(oldLeaf.LocalPath).Root!.Elements("Manifest").Single();
-        var oldKind = XDocument.Load(oldRoot).Root!.Elements("Application").Single().Elements("UpdateKind").First();
+        var stub = oldMeta.ManifestRegistration(oldPackage.ManifestId!)!;
+        stub.Children.Should().BeEmpty(); // Never put new nodes under a Source-bearing external stub.
+        var leafPath = MetadataResourceUri.Resolve(oldRoot, stub.Get("Source")!).LocalPath;
+        var leaf = XDocument.Load(leafPath).Root!.Elements("Manifest").Single();
+        var projected = leaf.Elements("Sources").Single().Elements("Source").Single();
 
-        var catalog = XDocument.Load(Path.Combine(workspace.Output, AppUpdateManifestPublisher.FileName)).Root!;
-        catalog.Name.LocalName.Should().Be("AppUpdateManifests");
-        ((string?)catalog.Attribute("Version")).Should().Be("1");
-        var selected = catalog.Elements("Application").Single();
-        ((string?)selected.Attribute("ID")).Should().Be("TestApp");
-        ((string?)selected.Attribute("Version")).Should().Be("1.1");
-        ((string?)selected.Attribute("LegacyManifestSha256")).Should()
-            .Be(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(oldLeaf.LocalPath))));
-        var manifest = selected.Elements("Manifest").Single();
-        ((string?)manifest.Attribute("ID")).Should().Be(oldPackage.ManifestId);
-
-        var projectedKind = manifest.Elements("UpdateKind").Single();
-        XNode.DeepEquals(projectedKind, oldKind).Should().BeTrue();
         var origin = new Uri("https://mirror.example/metadata/metadata.xml");
-        var updaterSource = (string?)projectedKind.Elements("Updater").Single().Attribute("Source");
-        updaterSource.Should().Be("update/manifest-1.1.xml");
-        MetadataResourceUri.Resolve(origin.AbsoluteUri, updaterSource!).AbsoluteUri.Should()
-            .Be(oldApp.ResolveUpdaterEndpoint(origin)!.ManifestUrl);
-        projectedKind.Remove();
-        XNode.DeepEquals(manifest, oldManifest).Should().BeTrue();
+        var endpoint = oldApp.ResolveUpdaterEndpoint(origin)!;
+        ((string?)projected.Attribute("Type")).Should().Be("UPDATER");
+        ((string?)projected.Attribute("Version")).Should().Be("1.1");
+        ((string?)projected.Attribute("Source")).Should().Be("update/manifest-1.1.xml");
+        MetadataResourceUri.Resolve(origin.AbsoluteUri, (string)projected.Attribute("Source")!).AbsoluteUri.Should().Be(endpoint.ManifestUrl);
+        ((string?)projected.Attribute("BaseUrl")).Should().Be(endpoint.BaseUrl);
+        ((string?)projected.Attribute("FallbackBaseUrl")).Should().Be(endpoint.FallbackBaseUrl);
+        ((string?)projected.Attribute("DisplayName")).Should().Be("自更新");
+        ((string?)projected.Attribute("Hash")).Should().Be("AAAAAAAA");
+        ((string?)projected.Attribute("Size")).Should().Be("739");
+        ((string?)projected.Attribute("ReleaseDate")).Should().Be("2026-12-14");
+        ((string?)projected.Attribute("Commit")).Should().Be("v1.1");
+        var originalLeaf = XDocument.Load(Path.Combine(workspace.Baseline,
+            Path.GetRelativePath(workspace.Output, leafPath))).Root!.Elements("Manifest").Single();
+        leaf.Element("Sources")!.Remove();
+        XNode.DeepEquals(leaf, originalLeaf).Should().BeTrue();
     }
 
     [TestMethod]
-    [DataRow("Unknown", "找不到唯一的 Application")]
-    [DataRow("TestApp", "找不到唯一的完整包")]
-    public void Build_InvalidSelection_ClearsOutput(string appId, string message)
+    [DataRow(false, "找不到唯一的完整包")]
+    [DataRow(true, "只能在首个 UpdateKind")]
+    public void Build_InvalidSelection_ClearsOutput(bool second, string message)
     {
         using var workspace = new TestWorkspace();
-        workspace.SelectApp(appId);
-        var appPath = Path.Combine(workspace.Source, "apps", "test", "test.xml");
-        if (appId == "TestApp")
+        workspace.SelectApp(second ? "different" : "self");
+        if (!second)
         {
-            var app = File.ReadAllText(appPath).Replace("<Package Version=\"1.1\">", "<Package Version=\"1.2\">");
-            File.WriteAllText(appPath, app);
+            var appPath = Path.Combine(workspace.Source, "apps", "test", "test.xml");
+            var app = XDocument.Load(appPath);
+            app.Descendants("Package").Single().SetAttributeValue("Version", "1.2");
+            app.Save(appPath);
         }
 
         var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
-
         build.Should().Throw<InvalidOperationException>().WithMessage($"*{message}*");
         Directory.Exists(workspace.Output).Should().BeFalse();
     }
@@ -110,7 +103,7 @@ public class AppUpdateManifestTests
                     <Posts />
                     <UpdateKind ID="self" DisplayName="自更新" Current="1.1"
                                 BaseUrl="https://example.test/self/" FallbackBaseUrl="https://mirror.example/self/">
-                      <Updater Version="1.1" Source="update/manifest-1.1.xml" Hash="AAAAAAAA" Size="739" />
+                      <Updater Version="1.1" Source="update/manifest-1.1.xml" Hash="AAAAAAAA" Size="739" ReleaseDate="2026-12-14" Commit="v1.1" />
                     </UpdateKind>
                     <UpdateKind ID="different" DisplayName="不是旧客户端选中的更新线" Current="9.9">
                       <Updater Version="9.9" Source="https://example.test/different.xml" />
@@ -132,12 +125,14 @@ public class AppUpdateManifestTests
                 """);
         }
 
-        internal void SelectApp(string id = "TestApp") =>
-            File.WriteAllText(Path.Combine(Source, AppUpdateManifestPublisher.FileName), $"""
-                <AppUpdateManifestSelection Version="1">
-                  <Application ID="{id}" />
-                </AppUpdateManifestSelection>
-                """);
+        internal void SelectApp(string kind = "self")
+        {
+            var path = Path.Combine(Source, "apps", "test", "test.xml");
+            var app = XDocument.Load(path);
+            app.Descendants("UpdateKind").Single(e => (string?)e.Attribute("ID") == kind)
+                .SetAttributeValue("PublishInManifest", true);
+            app.Save(path);
+        }
 
         public void Dispose() => Directory.Delete(_root, recursive: true);
     }
