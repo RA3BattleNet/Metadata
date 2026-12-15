@@ -46,8 +46,10 @@ internal static class AppUpdateManifestPublisher
             throw Invalid($"Application '{id}' 的 UpdateKind 缺少 Current");
         var updater = ExactlyOne(kind.Elements("Updater").Where(e => (string?)e.Attribute("Version") == version),
             $"Application '{id}' 找不到唯一的 Updater '{version}'");
-        if (string.IsNullOrWhiteSpace((string?)updater.Attribute("Source")))
+        var updaterSource = (string?)updater.Attribute("Source");
+        if (string.IsNullOrWhiteSpace(updaterSource))
             throw Invalid($"Application '{id}' 的 Updater '{version}' 缺少 Source");
+        ValidateEndpoint(updaterSource, kind, id);
 
         var package = ExactlyOne(app.Elements("Packages").Elements("Package").Where(e => (string?)e.Attribute("Version") == version),
             $"Application '{id}' 找不到唯一的完整包 '{version}'");
@@ -86,6 +88,30 @@ internal static class AppUpdateManifestPublisher
         leaf.Save(path);
         SchemaValidator.EnsureValid(path, leafSchema, "发布应用清单");
     }
+
+    private static void ValidateEndpoint(string source, XElement kind, string? id)
+    {
+        // Check the same resolution policy as Desktop without committing to a production host.
+        try
+        {
+            if (!IsHttp(MetadataResourceUri.Resolve("https://metadata.example.invalid/metadata.xml", source)))
+                throw Invalid($"Application '{id}' 的 UPDATER Source 必须解析为不含凭据的 HTTP(S) 地址");
+        }
+        catch (UriFormatException)
+        {
+            throw Invalid($"Application '{id}' 的 UPDATER Source 不是有效地址");
+        }
+
+        foreach (var name in new[] { "BaseUrl", "FallbackBaseUrl" })
+        {
+            var value = ((string?)kind.Attribute(name))?.Trim();
+            if (!string.IsNullOrEmpty(value)
+                && (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || !IsHttp(uri)))
+                throw Invalid($"Application '{id}' 的 UPDATER {name} 必须是无凭据的 HTTP(S) 绝对地址");
+        }
+    }
+
+    private static bool IsHttp(Uri uri) => uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0;
 
     private static XElement ExactlyOne(IEnumerable<XElement> matches, string message)
     {

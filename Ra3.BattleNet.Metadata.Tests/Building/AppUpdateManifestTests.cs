@@ -71,6 +71,78 @@ public class AppUpdateManifestTests
         Directory.Exists(workspace.Output).Should().BeFalse();
     }
 
+    [TestMethod]
+    public void Build_ActiveAppsWithEqualVersions_ProjectTheirOwnEndpointsAndOnlyTheirOwnLeaves()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.AddContentApp();
+        MetadataBuilder.Build(workspace.Source, workspace.Output);
+        var rootPath = Path.Combine(workspace.Output, "metadata.xml");
+        var root = MetadataReader.Read(rootPath).Root;
+        var origin = new Uri("https://mirror.example/channel/metadata.xml");
+
+        var actual = new Dictionary<string, string>();
+        foreach (var app in root.Applications())
+        {
+            var legacy = app.ResolveUpdaterEndpoint(origin)!;
+            legacy.Version.Should().Be("1.1");
+            var id = app.Package(legacy.Version)!.ManifestId!;
+            var url = root.ManifestRegistration(id)!.Get("Source")!;
+            var leaf = XDocument.Load(MetadataResourceUri.Resolve(rootPath, url).LocalPath);
+            var newSource = leaf.Root!.Elements("Manifest").Single().Elements("Sources").Single().Elements("Source").Single();
+            ((string?)newSource.Attribute("Type")).Should().Be("UPDATER");
+            ((string?)newSource.Attribute("Version")).Should().Be(legacy.Version);
+            MetadataResourceUri.Resolve(origin.AbsoluteUri, (string)newSource.Attribute("Source")!).AbsoluteUri.Should().Be(legacy.ManifestUrl);
+            ((string?)newSource.Attribute("BaseUrl")).Should().Be(legacy.BaseUrl);
+            ((string?)newSource.Attribute("FallbackBaseUrl")).Should().Be(legacy.FallbackBaseUrl);
+            actual.Add(app.Id, legacy.ManifestUrl);
+        }
+        actual["TestApp"].Should().Be("https://mirror.example/channel/update/manifest-1.1.xml");
+        actual["content"].Should().Be("https://content.example/update-1.1.xml");
+    }
+
+    [TestMethod]
+    [DataRow("Source", "file:///local/manifest.xml")]
+    [DataRow("Source", "https://user@example.invalid/manifest.xml")]
+    [DataRow("BaseUrl", "/relative/")]
+    [DataRow("FallbackBaseUrl", "https://user@example.invalid/")]
+    public void Build_OptInRejectsEndpointDesktopWouldDiscard(string attribute, string value)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.UpdateSelectedLine(kind =>
+            (attribute == "Source" ? kind.Element("Updater")! : kind).SetAttributeValue(attribute, value));
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*UPDATER {attribute}*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Build_InactiveMarkerKeepsByteIdenticalOutput()
+    {
+        using var workspace = new TestWorkspace();
+        MetadataBuilder.Build(workspace.Source, workspace.Baseline);
+        workspace.UpdateSelectedLine(kind => kind.SetAttributeValue("PublishInManifest", false));
+        MetadataBuilder.Build(workspace.Source, workspace.Output);
+
+        foreach (var path in Directory.GetFiles(workspace.Baseline, "*", SearchOption.AllDirectories))
+            File.ReadAllBytes(Path.Combine(workspace.Output, Path.GetRelativePath(workspace.Baseline, path)))
+                .Should().Equal(File.ReadAllBytes(path));
+    }
+
+    [TestMethod]
+    public void Build_RejectsUpdatingTwoAppsThroughASharedLeaf()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.AddContentApp(shared: true);
+
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage("*不能与其他应用或模组共享更新来源*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
     private sealed class TestWorkspace : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"app-manifest-{Guid.NewGuid():N}");
@@ -132,6 +204,39 @@ public class AppUpdateManifestTests
             app.Descendants("UpdateKind").Single(e => (string?)e.Attribute("ID") == kind)
                 .SetAttributeValue("PublishInManifest", true);
             app.Save(path);
+        }
+
+        internal void UpdateSelectedLine(Action<XElement> update)
+        {
+            var path = Path.Combine(Source, "apps", "test", "test.xml");
+            var xml = XDocument.Load(path);
+            update(xml.Descendants("UpdateKind").First());
+            xml.Save(path);
+        }
+
+        internal void AddContentApp(bool shared = false)
+        {
+            var dir = Path.Combine(Source, "apps", "test");
+            var path = Path.Combine(dir, "test.xml");
+            var xml = XDocument.Load(path);
+            var root = xml.Root!;
+            var content = new XElement(root.Element("Application")!);
+            content.SetAttributeValue("ID", "content");
+            var kind = content.Elements("UpdateKind").First();
+            kind.SetAttributeValue("BaseUrl", "https://content.example/files/");
+            kind.SetAttributeValue("FallbackBaseUrl", "https://mirror.example/content/");
+            kind.Element("Updater")!.SetAttributeValue("Source", "https://content.example/update-1.1.xml");
+            kind.Element("Updater")!.SetAttributeValue("Hash", "BBBBBBBB");
+            if (!shared)
+            {
+                var leaf = XDocument.Load(Path.Combine(dir, "leaf.xml"));
+                leaf.Root!.Element("Manifest")!.SetAttributeValue("ID", "content-1.1");
+                leaf.Save(Path.Combine(dir, "content-leaf.xml"));
+                root.Element("Includes")!.Add(new XElement("Include", new XAttribute("Source", "content-leaf.xml")));
+                content.Descendants("Manifest").Single().Value = "content-1.1";
+            }
+            root.Add(content);
+            xml.Save(path);
         }
 
         public void Dispose() => Directory.Delete(_root, recursive: true);

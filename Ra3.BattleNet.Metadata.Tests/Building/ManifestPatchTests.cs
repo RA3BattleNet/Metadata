@@ -20,7 +20,12 @@ public class ManifestPatchTests
         var leafPath = Path.Combine(workspace.Output, "mod-v2.xml");
         var rootBytes = File.ReadAllBytes(rootPath);
         var legacyXml = XDocument.Load(leafPath);
-        workspace.AddPatch();
+        workspace.AddPatch(file =>
+        {
+            var basis = file.Element("Sources")!.Elements("Source").Last().Element("Base")!.Element("File")!;
+            basis.Element("FileName")!.Value = "COM0.big"; // COM1 through COM9 are reserved, COM0 is not.
+            basis.Element("RelativePath")!.Value = "/archives/Game Files";
+        });
         MetadataBuilder.Build(workspace.Source, workspace.Output);
 
         File.ReadAllBytes(rootPath).Should().Equal(rootBytes);
@@ -37,7 +42,8 @@ public class ManifestPatchTests
         typed.Raw.Get("InstalledSize").Should().Be("500");
         var source = typed.Raw.Find("Sources")!.Children.Single(node => node.Get("Type") == "PATCH");
         source.Get("Algorithm").Should().Be("HDiffPatch");
-        source.Find("Base")!.Find("File")!.Find("FileName")!.Value.Should().Be("example-v1.big");
+        source.Find("Base")!.Find("File")!.Find("FileName")!.Value.Should().Be("COM0.big");
+        source.Find("Base")!.Find("File")!.Find("RelativePath")!.Value.Should().Be("/archives/Game Files");
         source.Find("Patch")!.Find("File")!.Get("Sha256").Should().Be(PatchHash);
 
         var xml = XDocument.Load(leafPath);
@@ -61,6 +67,11 @@ public class ManifestPatchTests
     [DataRow("bad-url", "HTTP 地址必须")]
     [DataRow("sizes", "未压缩文件")]
     [DataRow("authored-updater", "清单级 Sources 只能由")]
+    [DataRow("md5", "只支持旧内容哈希 CRC32C/SHA256")]
+    [DataRow("no-wire-size", "需要正整数 File@Size")]
+    [DataRow("userinfo", "且不含凭据")]
+    [DataRow("bt-relative", "绝对地址")]
+    [DataRow("long-filename", "需要安全的 FileName")]
     public void Build_RejectsInvalidPatchAndClearsOutput(string mutation, string error)
     {
         using var workspace = new Workspace();
@@ -82,6 +93,19 @@ public class ManifestPatchTests
                 case "duplicate": sources.Add(new XElement(delta)); break;
                 case "recursive": patch.Element("Sources")!.Add(new XElement(delta)); break;
                 case "bad-url": patch.Element("Sources")!.Element("Source")!.SetAttributeValue("Url", "file:///other"); break;
+                case "md5":
+                    file.Parent!.SetAttributeValue("HashAlgorithm", "MD5");
+                    file.SetAttributeValue("Hash", "0123456789abcdef0123456789abcdef");
+                    break;
+                case "no-wire-size": file.Attribute("Size")!.Remove(); break;
+                case "userinfo":
+                    patch.Element("Sources")!.Element("Source")!.SetAttributeValue("Url", "https://user@example.invalid/file");
+                    break;
+                case "bt-relative":
+                    patch.Element("Sources")!.Element("Source")!.SetAttributeValue("Type", "BT");
+                    patch.Element("Sources")!.Element("Source")!.SetAttributeValue("Url", "mods/test.torrent");
+                    break;
+                case "long-filename": patch.Element("FileName")!.Value = new string('x', 256); break;
                 case "sizes":
                     file.Attribute("Compression")!.Remove();
                     file.Attribute("DownloadName")!.Remove();
@@ -96,6 +120,43 @@ public class ManifestPatchTests
 
         var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
         build.Should().Throw<InvalidOperationException>().WithMessage($"*{error}*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    [DataRow("base", "con.big")]
+    [DataRow("base", "nul.big")]
+    [DataRow("base", "COM9")]
+    [DataRow("base", "COM¹.big")]
+    [DataRow("base", "Lpt²")]
+    [DataRow("base", "old.big.")]
+    [DataRow("base", "old.big ")]
+    [DataRow("base-path", "/data/PRN/packs")]
+    [DataRow("base-path", "/data//packs")]
+    [DataRow("base-path", "/data/LPT3.txt")]
+    [DataRow("base-path", "/data/Aux")]
+    [DataRow("patch", "CONOUT$.hdiff")]
+    [DataRow("target", "CONIN$.big")]
+    public void Build_RejectsWindowsUnsafePatchPathsEvenOnOtherOperatingSystems(string field, string value)
+    {
+        using var workspace = new Workspace();
+        workspace.AddPatch(file =>
+        {
+            var delta = file.Element("Sources")!.Elements("Source").Last();
+            var basis = delta.Element("Base")!.Element("File")!;
+            var patch = delta.Element("Patch")!.Element("File")!;
+            var target = field switch
+            {
+                "base" => basis.Element("FileName"),
+                "base-path" => basis.Element("RelativePath"),
+                "patch" => patch.Element("FileName"),
+                "target" => file.Element("FileName"),
+                _ => throw new ArgumentOutOfRangeException(nameof(field))
+            };
+            target!.Value = value;
+        });
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage("*安全的*");
         Directory.Exists(workspace.Output).Should().BeFalse();
     }
 

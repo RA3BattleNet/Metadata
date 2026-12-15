@@ -118,7 +118,8 @@
 
 - 外层 `File` 就是目标。新增的 `Sha256` / `InstalledSize` 校验合成后的安装字节，不改变旧 `Hash` / `Size`；后者的 `Size` 仍是完整下载物长度，压缩时可能不同。
 - `Base/File/FileName` 与 `Base/File/RelativePath` 让客户端先在最近可用的托管版本中按路径和文件名定位，再筛大小和哈希；`/` 表示托管版本根。基包、补丁、目标都用 SHA-256 和字节数。
-- 不支持 ZIP 目录产物、无旧内容哈希的文件、嵌套 PATCH 或补丁比已知完整下载更大（或相等）。补丁不另包压缩。
+- 既有内容哈希须为 CRC32C 或 SHA256，并声明完整下载大小；不支持 ZIP 目录、嵌套 PATCH 或不小于完整下载的补丁。补丁不另包压缩。
+- 基包路径、基包名和补丁名不得使用 Windows 保留名；补丁 URL 必须是无凭据的 HTTP(S) 地址。
 - 通用 `ManifestFileEntry.Sources` 仍只供完整下载使用。结构化 PATCH 可从 `ManifestFileEntry.Raw` 中读取；不支持或无基包时，可照旧使用 HTTP/BT。
 
 ### App / Content 清单中的 UPDATER 来源

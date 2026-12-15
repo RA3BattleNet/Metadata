@@ -23,4 +23,4 @@ Status: implemented
 
 ## Verification
 
-构建测试覆盖原根字节不变、原叶子保留完整下载、投影更新端点一致和错误声明清理输出。
+构建测试覆盖禁用选项时的字节一致、App/Content 同版本独立选源、URL 有效性、Windows 保留文件名验证及错误声明清理输出。

@@ -22,10 +22,10 @@
 
 | 文件 | 行数 |
 |---|---|
-| `Ra3.BattleNet.Metadata/Building/AppUpdateManifestPublisher.cs` | 113 |
+| `Ra3.BattleNet.Metadata/Building/AppUpdateManifestPublisher.cs` | 139 |
 | `Ra3.BattleNet.Metadata/Building/ImagePostProcessor.cs` | 80 |
 | `Ra3.BattleNet.Metadata/Building/ImagingInvoker.cs` | 129 |
-| `Ra3.BattleNet.Metadata/Building/ManifestPatchValidator.cs` | 115 |
+| `Ra3.BattleNet.Metadata/Building/ManifestPatchValidator.cs` | 129 |
 | `Ra3.BattleNet.Metadata/Building/MarkdownValidator.cs` | 88 |
 | `Ra3.BattleNet.Metadata/Building/MetadataBuilder.cs` | 527 |
 | `Ra3.BattleNet.Metadata/Building/MetadataInheritance.cs` | 304 |
