@@ -122,7 +122,7 @@
 - 基包路径、基包名和补丁名不得使用 Windows 保留名；补丁 URL 必须是无凭据的 HTTP(S) 地址。
 - 通用 `ManifestFileEntry.Sources` 仍只供完整下载使用。结构化 PATCH 可从 `ManifestFileEntry.Raw` 中读取；不支持或无基包时，可照旧使用 HTTP/BT。
 
-### App / Content 清单中的 UPDATER 来源
+### App / Content 的更新顺序：UPDATER 和 FULL
 
 在源 `Application` 的第一个 `UpdateKind` 上显式开启 `PublishInManifest="true"`。
 构建从这条更新线选择 `Current` 的 Updater 记录及同版本完整包，写进**原 App Manifest 正文**：
@@ -134,9 +134,17 @@
     <Source Type="UPDATER" Version="2.0.1.0"
             Source="https://update.example.invalid/app/manifests/manifest-2.0.1.0.xml"
             BaseUrl="https://update.example.invalid/app/"/>
+    <Source Type="FULL"/>
   </Sources>
 </Manifest>
 ```
+
+默认生成顺序是 `UPDATER FULL`，也可以在同一个源 `UpdateKind` 上设
+`SourceOrder="FULL UPDATER"`，让客户端先走完整包。只接受这两种排列。
+两种策略各写一次；`FULL` 没有自己的 URL、版本或哈希，引用本清单已有的全部
+`File`，每个文件保留大小、哈希及自己的 HTTP/BT 顺序。切换策略顺序不会重排文件或镜像。
+完整包进入客户端安装队列后不再切换策略。App 和 Content 可以分别配置。
+两个构建属性都不写入发布物，关闭开关可恢复原格式。
 
 构建按原值投影 `DisplayName`、`FallbackBaseUrl` 及所选 Updater 的 `Hash`、`Size`、
 `ReleaseDate` 和 `Commit`（若声明）。这条来源不手写。构建开关不会出现在发布的

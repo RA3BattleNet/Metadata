@@ -7,6 +7,7 @@ namespace Ra3.BattleNet.Metadata;
 internal static class AppUpdateManifestPublisher
 {
     private const string PublishAttribute = "PublishInManifest";
+    private const string OrderAttribute = "SourceOrder";
 
     internal static void Publish(string metadataPath, string outputDir, string leafSchema)
     {
@@ -25,10 +26,9 @@ internal static class AppUpdateManifestPublisher
                     throw Invalid($"Application '{id}' 只能在首个 UpdateKind 上启用 {PublishAttribute}");
                 Project(root, outputDir, metadataPath, leafSchema, app, enabled[0], claimed);
             }
-            foreach (var kind in updates)
+            foreach (var attribute in updates.Attributes()
+                         .Where(a => a.Name == PublishAttribute || a.Name == OrderAttribute).ToArray())
             {
-                if (kind.Attribute(PublishAttribute) is not { } attribute)
-                    continue;
                 attribute.Remove();
                 touched = true;
             }
@@ -84,9 +84,38 @@ internal static class AppUpdateManifestPublisher
         var projected = new XElement("Source", new XAttribute("Type", "UPDATER"), updater.Attributes());
         foreach (var name in new[] { "BaseUrl", "FallbackBaseUrl", "DisplayName" })
             projected.SetAttributeValue(name, (string?)kind.Attribute(name));
-        manifest.Add(new XElement("Sources", projected));
+
+        ValidateFull(manifest, manifestId);
+        var full = new XElement("Source", new XAttribute("Type", "FULL"));
+        manifest.Add((string?)kind.Attribute(OrderAttribute) switch
+        {
+            null or "UPDATER FULL" => new XElement("Sources", projected, full),
+            "FULL UPDATER" => new XElement("Sources", full, projected),
+            _ => throw Invalid($"清单 '{manifestId}' 的 {OrderAttribute} 无效"),
+        });
         leaf.Save(path);
         SchemaValidator.EnsureValid(path, leafSchema, "发布应用清单");
+    }
+
+    // FULL 只引用原 File 表。不能把缺少有效完整下载或下载物彼此覆盖的清单标记为可用。
+    private static void ValidateFull(XElement manifest, string manifestId)
+    {
+        var files = manifest.Elements("File").ToArray();
+        if (files.Length == 0 || (string?)manifest.Attribute("HashAlgorithm") is not (null or "CRC32C" or "SHA256"))
+            throw Invalid($"清单 '{manifestId}' 的 FULL 需要含 CRC32C 或 SHA256 的完整文件");
+        var downloads = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+        {
+            var name = (string?)file.Attribute("DownloadName") ?? (string?)file.Element("FileName");
+            if (string.IsNullOrWhiteSpace(name) || !downloads.Add(name))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 下载文件名缺失或重复：{name}");
+            var mirrors = file.Elements("Sources").Elements("Source").ToArray();
+            if (file.Attribute("Size") == null || string.IsNullOrWhiteSpace((string?)file.Attribute("Hash"))
+                || (string?)file.Attribute("Compression") is not (null or "zstd")
+                || mirrors.Length == 0 || mirrors.Any(s => (string?)s.Attribute("Type") is not ("HTTP" or "BT")
+                    || !Uri.TryCreate((string?)s.Attribute("Url"), UriKind.Absolute, out var uri) || !IsHttp(uri)))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 需要每个 File 含大小、哈希和无凭据的 HTTP/BT 来源");
+        }
     }
 
     private static void ValidateEndpoint(string source, XElement kind, string? id)

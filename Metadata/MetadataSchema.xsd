@@ -84,6 +84,15 @@
     <xs:attribute name="FallbackBaseUrl" type="xs:string"/>
     <!-- 构建用开关；发布到原叶子清单后从元数据根节点移除。 -->
     <xs:attribute name="PublishInManifest" type="xs:boolean"/>
+    <!-- 只控制发布到 Manifest 的声明顺序；缺省先看增量。 -->
+    <xs:attribute name="SourceOrder">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="UPDATER FULL"/>
+          <xs:enumeration value="FULL UPDATER"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
   </xs:complexType>
 
   <!-- 一条已发布的更新器清单记录：Source 是清单地址（绝对或相对），
@@ -368,7 +377,12 @@
       <xs:element name="File" type="FileType" minOccurs="0" maxOccurs="unbounded"/>
       <xs:element name="Dependencies" type="DependenciesType" minOccurs="0"/>
       <xs:element name="SubManifest" type="SubManifestType" minOccurs="0" maxOccurs="unbounded"/>
-      <xs:element name="Sources" type="UpdaterSourcesType" minOccurs="0"/>
+      <xs:element name="Sources" type="AppSourcesType" minOccurs="0">
+        <xs:unique name="DistinctAppStrategies">
+          <xs:selector xpath="Source"/>
+          <xs:field xpath="@Type"/>
+        </xs:unique>
+      </xs:element>
     </xs:sequence>
     <xs:attribute name="ID" type="xs:string" use="required"/>
     <xs:attribute name="HashAlgorithm" type="HashAlgorithmType"/>
@@ -521,18 +535,28 @@
   </xs:complexType>
 
   <!-- 只由构建器根据兼容更新线生成的清单级来源。 -->
-  <xs:complexType name="UpdaterSourcesType">
-    <xs:sequence><xs:element name="Source" type="ManifestUpdaterSourceType"/></xs:sequence>
+  <xs:complexType name="AppSourcesType">
+    <xs:sequence><xs:element name="Source" type="AppSourceType" minOccurs="2" maxOccurs="2"/></xs:sequence>
   </xs:complexType>
-  <xs:complexType name="ManifestUpdaterSourceType">
-    <xs:complexContent>
-      <xs:extension base="UpdaterType">
-        <xs:attribute name="Type" type="xs:string" use="required" fixed="UPDATER"/>
-        <xs:attribute name="DisplayName" type="xs:string"/>
-        <xs:attribute name="BaseUrl" type="xs:string"/>
-        <xs:attribute name="FallbackBaseUrl" type="xs:string"/>
-      </xs:extension>
-    </xs:complexContent>
+  <!-- XSD 1.0 不能按 Type 区分同名元素的属性；发布器从已校验的记录复制 UPDATER，FULL 只写 Type。 -->
+  <xs:complexType name="AppSourceType">
+    <xs:attribute name="Type" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="UPDATER"/>
+          <xs:enumeration value="FULL"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="Version" type="xs:string"/>
+    <xs:attribute name="Source" type="xs:string"/>
+    <xs:attribute name="Hash" type="xs:string"/>
+    <xs:attribute name="Size" type="xs:string"/>
+    <xs:attribute name="ReleaseDate" type="xs:string"/>
+    <xs:attribute name="Commit" type="xs:string"/>
+    <xs:attribute name="DisplayName" type="xs:string"/>
+    <xs:attribute name="BaseUrl" type="xs:string"/>
+    <xs:attribute name="FallbackBaseUrl" type="xs:string"/>
   </xs:complexType>
 
   <xs:complexType name="DependenciesType">

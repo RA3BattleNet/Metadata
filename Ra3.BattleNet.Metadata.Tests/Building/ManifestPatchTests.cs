@@ -112,7 +112,8 @@ public class ManifestPatchTests
                     break;
                 case "authored-updater":
                     file.Parent!.Add(new XElement("Sources", new XElement("Source", new XAttribute("Type", "UPDATER"),
-                        new XAttribute("Version", "2.0"), new XAttribute("Source", "updates/manifest.xml"))));
+                        new XAttribute("Version", "2.0"), new XAttribute("Source", "updates/manifest.xml")),
+                        new XElement("Source", new XAttribute("Type", "FULL"))));
                     break;
                 default: Assert.Fail("mutation not handled"); break;
             }

@@ -22,7 +22,7 @@
 
 | 文件 | 行数 |
 |---|---|
-| `Ra3.BattleNet.Metadata/Building/AppUpdateManifestPublisher.cs` | 139 |
+| `Ra3.BattleNet.Metadata/Building/AppUpdateManifestPublisher.cs` | 168 |
 | `Ra3.BattleNet.Metadata/Building/ImagePostProcessor.cs` | 80 |
 | `Ra3.BattleNet.Metadata/Building/ImagingInvoker.cs` | 129 |
 | `Ra3.BattleNet.Metadata/Building/ManifestPatchValidator.cs` | 129 |

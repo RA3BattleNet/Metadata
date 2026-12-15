@@ -30,7 +30,10 @@ public class AppUpdateManifestTests
         stub.Children.Should().BeEmpty(); // Never put new nodes under a Source-bearing external stub.
         var leafPath = MetadataResourceUri.Resolve(oldRoot, stub.Get("Source")!).LocalPath;
         var leaf = XDocument.Load(leafPath).Root!.Elements("Manifest").Single();
-        var projected = leaf.Elements("Sources").Single().Elements("Source").Single();
+        var strategies = leaf.Elements("Sources").Single().Elements("Source").ToArray();
+        strategies.Select(s => (string?)s.Attribute("Type")).Should().Equal("UPDATER", "FULL");
+        XNode.DeepEquals(strategies[1], new XElement("Source", new XAttribute("Type", "FULL"))).Should().BeTrue();
+        var projected = strategies[0];
 
         var origin = new Uri("https://mirror.example/metadata/metadata.xml");
         var endpoint = oldApp.ResolveUpdaterEndpoint(origin)!;
@@ -90,7 +93,10 @@ public class AppUpdateManifestTests
             var id = app.Package(legacy.Version)!.ManifestId!;
             var url = root.ManifestRegistration(id)!.Get("Source")!;
             var leaf = XDocument.Load(MetadataResourceUri.Resolve(rootPath, url).LocalPath);
-            var newSource = leaf.Root!.Elements("Manifest").Single().Elements("Sources").Single().Elements("Source").Single();
+            var entries = leaf.Root!.Elements("Manifest").Single().Elements("Sources").Single().Elements("Source");
+            var newSource = entries.Single(e => (string?)e.Attribute("Type") == "UPDATER");
+            entries.Select(e => (string?)e.Attribute("Type")).Should().Equal(
+                app.Id == "content" ? ["FULL", "UPDATER"] : ["UPDATER", "FULL"]);
             ((string?)newSource.Attribute("Type")).Should().Be("UPDATER");
             ((string?)newSource.Attribute("Version")).Should().Be(legacy.Version);
             MetadataResourceUri.Resolve(origin.AbsoluteUri, (string)newSource.Attribute("Source")!).AbsoluteUri.Should().Be(legacy.ManifestUrl);
@@ -123,12 +129,98 @@ public class AppUpdateManifestTests
     {
         using var workspace = new TestWorkspace();
         MetadataBuilder.Build(workspace.Source, workspace.Baseline);
-        workspace.UpdateSelectedLine(kind => kind.SetAttributeValue("PublishInManifest", false));
+        workspace.UpdateSelectedLine(kind =>
+        {
+            kind.SetAttributeValue("PublishInManifest", false);
+            kind.SetAttributeValue("SourceOrder", "FULL UPDATER");
+        });
         MetadataBuilder.Build(workspace.Source, workspace.Output);
 
         foreach (var path in Directory.GetFiles(workspace.Baseline, "*", SearchOption.AllDirectories))
             File.ReadAllBytes(Path.Combine(workspace.Output, Path.GetRelativePath(workspace.Baseline, path)))
                 .Should().Equal(File.ReadAllBytes(path));
+    }
+
+    [TestMethod]
+    [DataRow("UPDATER FULL")]
+    [DataRow("FULL UPDATER")]
+    public void Build_OrderedSources_MultipleFilesKeptAndAuthoringOptionsRemoved(string order)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.UpdateSelectedLine(kind => kind.SetAttributeValue("SourceOrder", order));
+        workspace.EditLeaf(manifest =>
+        {
+            var extra = new XElement(manifest.Element("File")!);
+            extra.Element("FileName")!.Value = "extra.zip";
+            extra.Element("Sources")!.Add(new XElement("Source", new XAttribute("Type", "BT"),
+                new XAttribute("Url", "https://example.test/extra.torrent")));
+            manifest.Add(extra);
+        });
+        MetadataBuilder.Build(workspace.Source, workspace.Output);
+        var path = Path.Combine(workspace.Output, "metadata.xml");
+        var root = MetadataReader.Read(path).Root;
+        var id = root.Applications().Single().Package("1.1")!.ManifestId!;
+        var url = root.ManifestRegistration(id)!.Get("Source")!;
+        var manifest = XDocument.Load(MetadataResourceUri.Resolve(path, url).LocalPath).Root!.Element("Manifest")!;
+        var strategies = manifest.Element("Sources")!.Elements("Source").ToArray();
+        strategies.Select(s => (string?)s.Attribute("Type")).Should().Equal(order.Split(' '));
+        strategies.Single(s => (string?)s.Attribute("Type") == "FULL").Attributes().Should().ContainSingle();
+        manifest.Elements("File").Should().HaveCount(2);
+        manifest.Elements("File").Last().Element("Sources")!.Elements()
+            .Select(s => (string?)s.Attribute("Type")).Should().Equal("HTTP", "BT");
+        File.ReadAllText(path).Should().NotContain("SourceOrder").And.NotContain("PublishInManifest");
+    }
+
+    [TestMethod]
+    [DataRow("FULL FULL")]
+    [DataRow("UPDATER")]
+    [DataRow("FULL PATCH")]
+    [DataRow("FULL UPDATER FULL")]
+    public void Build_DuplicatedMissingOrUnknownStrategy_FailsClosed(string order)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.UpdateSelectedLine(kind => kind.SetAttributeValue("SourceOrder", order));
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage("*SourceOrder*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    [DataRow("empty")]
+    [DataRow("missing-size")]
+    [DataRow("duplicate-download")]
+    [DataRow("credentials")]
+    [DataRow("relative-bt")]
+    public void Build_RejectsFullWithoutAUsableFileList(string error)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.EditLeaf(manifest =>
+        {
+            var file = manifest.Element("File")!;
+            var source = file.Element("Sources")!.Element("Source")!;
+            switch (error)
+            {
+                case "empty": file.Remove(); break;
+                case "missing-size": file.Attribute("Size")!.Remove(); break;
+                case "duplicate-download":
+                    var extra = new XElement(file);
+                    extra.Element("RelativePath")!.Value = "extra";
+                    manifest.Add(extra);
+                    break;
+                case "credentials": source.SetAttributeValue("Url", "https://user@example.test/setup.exe"); break;
+                case "relative-bt":
+                    source.SetAttributeValue("Type", "BT");
+                    source.SetAttributeValue("Url", "relative.torrent");
+                    break;
+                default: Assert.Fail("Unknown mutation"); break;
+            }
+        });
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage("*FULL*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
     }
 
     [TestMethod]
@@ -214,6 +306,14 @@ public class AppUpdateManifestTests
             xml.Save(path);
         }
 
+        internal void EditLeaf(Action<XElement> edit)
+        {
+            var path = Path.Combine(Source, "apps", "test", "leaf.xml");
+            var xml = XDocument.Load(path);
+            edit(xml.Root!.Element("Manifest")!);
+            xml.Save(path);
+        }
+
         internal void AddContentApp(bool shared = false)
         {
             var dir = Path.Combine(Source, "apps", "test");
@@ -224,6 +324,7 @@ public class AppUpdateManifestTests
             content.SetAttributeValue("ID", "content");
             var kind = content.Elements("UpdateKind").First();
             kind.SetAttributeValue("BaseUrl", "https://content.example/files/");
+            kind.SetAttributeValue("SourceOrder", "FULL UPDATER");
             kind.SetAttributeValue("FallbackBaseUrl", "https://mirror.example/content/");
             kind.Element("Updater")!.SetAttributeValue("Source", "https://content.example/update-1.1.xml");
             kind.Element("Updater")!.SetAttributeValue("Hash", "BBBBBBBB");
