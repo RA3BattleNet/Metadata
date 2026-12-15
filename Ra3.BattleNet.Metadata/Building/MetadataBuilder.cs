@@ -63,7 +63,9 @@ public static class MetadataBuilder
         {
             var sourceSchema = SchemaValidator.FindSchema(src, SchemaValidator.SourceSchemaFileName)
                 ?? throw new FileNotFoundException($"找不到源树 XSD: {SchemaValidator.SourceSchemaFileName}");
-            SchemaValidator.EnsureDirectoryValid(src, sourceSchema, "源树");
+            var modPatchCatalog = Path.Combine(src, ModPatchCatalogPublisher.FileName);
+            var appUpdateSelection = Path.Combine(src, AppUpdateManifestPublisher.FileName);
+            SchemaValidator.EnsureDirectoryValid(src, sourceSchema, "源树", modPatchCatalog, appUpdateSelection);
             ValidateManifests(src);
 
             var input = MetadataReader.Read(entry, new MetadataSourceOptions
@@ -98,7 +100,9 @@ public static class MetadataBuilder
                 ?? throw new FileNotFoundException($"找不到发布 XSD: {SchemaValidator.PublishSchemaFileName}");
             SchemaValidator.EnsureValid(flatPath, publishSchema, "发布物");
 
-            ValidateHard(flatPath, dst);
+            var published = ValidateHard(flatPath, dst);
+            ModPatchCatalogPublisher.Publish(modPatchCatalog, published, dst);
+            AppUpdateManifestPublisher.Publish(appUpdateSelection, published, dst);
         }
         catch
         {
@@ -129,9 +133,10 @@ public static class MetadataBuilder
             .ToList();
     }
 
-    private static void ValidateHard(string flatPath, string outputDir)
+    private static MetadataReadResult ValidateHard(string flatPath, string outputDir)
     {
-        var metadata = MetadataReader.Read(flatPath).Root;
+        var published = MetadataReader.Read(flatPath);
+        var metadata = published.Root;
         var errors = new List<string>();
 
         var registryImages = metadata.GetAllElements("Image").Where(n => !string.IsNullOrWhiteSpace(n.Get("ID"))).ToList();
@@ -187,6 +192,7 @@ public static class MetadataBuilder
 
         if (errors.Count > 0)
             throw new InvalidOperationException("核心构建校验失败:\n- " + string.Join("\n- ", errors));
+        return published;
     }
 
     /// <summary>

@@ -83,3 +83,53 @@
 - 引用清单的地方（`Package/Manifest`）必须指向已登记且类型正确的 `Manifest`。
 
 任一条件不满足就硬失败，输出目录被清空，报错会指出文件和节点。
+
+## 并行发布：模组补丁与应用更新线
+
+过渡期既有 `metadata.xml`、版本清单、完整下载地址和 `Application/UpdateKind`
+保持原样。新增产物由同一次 `build` 生成，只有在源目录放入对应配置时才启用，
+不在普通清单里登记或内嵌。现有客户端无需识别新 XML。
+
+### 模组单文件补丁
+
+作者可以在源目录直接放置 `mod-patches.v1.xml`（不要写进 `Include`）：
+
+```xml
+<ModPatchCatalog Version="1">
+  <Package ModId="Example" Version="2.0">
+    <Patch RelativePath="/" FileName="example.big" Algorithm="hdiffpatch">
+      <Base Sha256="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" Size="450"/>
+      <Artifact Sha256="BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" Size="6">
+        <Source Type="HTTP" Url="https://example.invalid/example.hdiff"/>
+      </Artifact>
+      <Target Sha256="CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC" Size="500"/>
+    </Patch>
+  </Package>
+</ModPatchCatalog>
+```
+
+- 三个指纹分别对应基包的已安装字节、补丁的下载字节、合成目标的已安装字节；示例值不是可下载的补丁。补丁不另包压缩，BT 使用指向 `.torrent` 的 HTTP(S) URL。
+- `RelativePath` 加 `FileName` 必须唯一匹配普通清单中的单文件。保留其完整 HTTP/BT 来源；没有内容哈希或 ZIP 目录产物不支持增量。补丁必须比已知完整下载物小。
+- 构建在同名输出的每个 `Package` 附上 `ManifestId` 和普通发布清单**原始字节**的 `ManifestSha256`，并为 `Patch` 附上原文件的 `LegacyHashAlgorithm`/`LegacyHash`。这些字段由构建器填写，作者不要手写。压缩项的旧 `File@Size` 是下载大小，不用它充当补丁合成目标长度。
+- 消费方从显式配置的同一发布源读取此索引，按模组、版本、清单 ID 和摘要匹配后才能尝试补丁；缺失、失配或不支持时走原完整文件。使用前还要核对真实基包、下载物及合成产物的指纹。
+
+### App 清单中的更新线
+
+源目录 `app-update-manifests.v1.xml` 是一个可选选择文件，同样不写入 `Include`：
+
+```xml
+<AppUpdateManifestSelection Version="1">
+  <Application ID="RA3BattleNet"/>
+</AppUpdateManifestSelection>
+```
+
+构建输出同名的独立 `AppUpdateManifests Version="1"`。每个选中的
+`Application ID="…" Version="…" LegacyManifestSha256="…"` 内包含原完整包
+`Manifest` 的副本，并在该 `Manifest` 内附加旧位置的 `UpdateKind`。
+`Version` 取更新线的 `Current`，并要求有精确匹配的 Updater 条目和完整包清单，
+不临时改选其他版本。相对 `Updater@Source` 仍相对原发布入口 `metadata.xml` 解析，
+不是相对 App 原叶子。Updater 工具本身读取的是该 `Source` 所指的独立更新器清单，
+不读取 Metadata 中的这两种包装格式。
+
+未放置选择文件就不产出新版应用清单。过渡结束前不要删除旧位置的 `UpdateKind`；
+新客户端接入、版本覆盖和停止双发由客户端及发布方另行确认。
