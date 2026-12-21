@@ -8,19 +8,22 @@ Status: implemented
 
 ## Decision
 
-- 模组用 `File/Sources/Source Type="PATCH"`，不改已有 HTTP/BT。基包声明文件名、相对路径、SHA-256 和大小，补丁有独立、按声明顺序尝试的 HTTP/BT 镜像，共用同一份补丁的长度和 SHA-256；目标的 SHA-256 和安装大小写在外层 File。结构化 PATCH 留在原始节点。
+- 模组的 `File/Sources` 按 XML 顺序尝试 HTTP、BT 和 PATCH，多个 PATCH 不按大小重排。各补丁的 `Patch/File/Sources` 独立按序尝试 HTTP/BT 镜像。`ManifestFileEntry.Raw` 保留完整顺序，`Sources` 只列完整下载来源。
+- 基包按登记路径、文件名和长度筛选，HDiffPatch 生成安装文件。基包、补丁和目标的 `Sha256` 保留为描述字段，构建器检查声明格式。增量处理不计算内容哈希。成品统一按 `Manifest@HashAlgorithm` 和 `File@Hash` 校验，压缩整包另按下载长度和声明的 `RawHash` 校验下载物。
 - App/Content 作者可在首条 `UpdateKind` 开启 `PublishInManifest`。生成器按 Current 找到原 Updater 和完整包叶子，在原清单正文按 `SourceOrder` 写入 `UPDATER` 和 `FULL`（默认先增量），`FULL` 使用原 File 表，保留旧根、外链登记和相对地址语义。
 - 详细例子见[版本清单参考](../../../docs/references/manifest-and-skudef.md)。
 
 ## Alternatives considered
 
+- 按补丁大小排序可能减少流量，但会覆盖作者为完整包与补丁指定的优先级。构建器仅要求每份补丁小于完整下载物。
+- 额外计算基包和补丁的 SHA-256 能更早发现同长度的错误内容，但会增加读取和计算成本。统一校验成品可以复用完整下载的校验规则。
 - **发布独立索引**：更容易保证旧清单字节不变，但需要维护并读取新的发布地址。
 - **让 Updater 解读应用清单**：可以减少 Desktop 的转换，但会改变 Updater 已有协议，不利于兼容。
 
 ## Consequences
 
-现有源数据不启用新来源。新增来源需旧客户端回归后再公开发布；旧完整下载和独立 Updater 清单不改。
+同长度的错误基包或补丁可能到合成或成品校验时才暴露。来源失败后按声明顺序继续，因此作者需要把备用整包放在首选补丁之后。现有源数据不启用新来源。新增来源需旧客户端回归后再公开发布，旧完整下载和独立 Updater 清单不改。
 
 ## Verification
 
-构建测试覆盖禁用选项时的字节一致、App/Content 同版本独立选源、双向顺序、多文件与镜像顺序、非法或空的完整包声明、URL 有效性、Windows 保留文件名、补丁镜像的独立传输方式和保序、共享指纹及错误声明清理输出。
+构建测试覆盖禁用选项时的字节一致、App/Content 同版本独立选源、双向顺序、多文件与镜像顺序、非法或空的完整包声明、URL 有效性、Windows 保留文件名及错误声明清理输出。`ManifestPatchTests` 还检查较大补丁在前、与整包交错时的发布和读取顺序、补丁镜像独立保序、`Hash` 与 `RawHash` 分离及三处 `Sha256` 的格式约束。

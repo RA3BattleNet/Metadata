@@ -39,7 +39,7 @@
 | `File/FileName` | 是 | 安装后的文件名，也是 `AddBig` 引用的名字 |
 | `File/RelativePath` | 是 | 安装位置，标准相对路径，全清单唯一 |
 | `File/KindOf` | 是 | 文件类别字符串，库只透传，不做语义判断 |
-| `File/Sources/Source` | 否 | 下载地址：`@Type` 为 `HTTP` 或 `BT`；HTTP 要完整绝对地址，BT 要以 `.torrent` 结尾 |
+| `File/Sources/Source` | 否 | 完整来源为 `HTTP` 或 `BT`，HTTP 要完整绝对地址，BT 要以 `.torrent` 结尾。模组可在同一列表声明 `PATCH`，见[模组单文件补丁](#模组单文件补丁) |
 | `Dependencies/Dll` | 否 | 依赖的第三方 DLL：`@Name`、`@Hash` 必填，`@Version`、`@KindOf` 可选 |
 | `Skudef@GameVersion` | 否 | 形如 `1.12`，缺省即 `1.12` |
 | `Skudef@FileName` | 否 | 启动脚本文件名，如 `AR_3.370.skudef`；不写则由客户端按 `<modId>_<version>.skudef` 生成 |
@@ -102,7 +102,6 @@
   <RelativePath>/</RelativePath>
   <KindOf>MOD;</KindOf>
   <Sources>
-    <Source Type="HTTP" Url="https://example.invalid/example.zst"/>
     <Source Type="PATCH" Algorithm="HDiffPatch">
       <Base><File Sha256="0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF" Size="450">
         <FileName>example-v1.big</FileName><RelativePath>/</RelativePath>
@@ -116,15 +115,18 @@
         </Sources>
       </File></Patch>
     </Source>
+    <Source Type="HTTP" Url="https://example.invalid/example.zst"/>
   </Sources>
 </File>
 ```
 
-- 外层 `File` 就是目标。新增的 `Sha256` / `InstalledSize` 校验合成后的安装字节，不改变旧 `Hash` / `Size`；后者的 `Size` 仍是完整下载物长度，压缩时可能不同。
-- `Base/File/FileName` 与 `Base/File/RelativePath` 让客户端先在最近可用的托管版本中按路径和文件名定位，再筛大小和哈希；`/` 表示托管版本根。基包、补丁、目标都用 SHA-256 和字节数。
+- `File/Sources` 中的 HTTP、BT 和 PATCH 同级。客户端按 XML 顺序尝试，成功即停止，来源不可用或失败就继续下一条。多条 PATCH 也保持原序，不按补丁大小排序。上例先试补丁，再试 HTTP 整包。若把 HTTP 放在最前且下载、校验成功，就不会尝试补丁。
+- 客户端在已登记的托管版本中按 `Base/File` 的 `RelativePath`、`FileName` 定位基包，按 `Size` 筛选长度。`/` 表示版本目录本身。没有匹配基包就跳过这条 PATCH。
+- HDiffPatch 直接生成安装文件。`File@InstalledSize` 描述成品长度，`File@Size` 是完整下载物长度，压缩时两者可能不同。补丁合成与整包解压得到的成品统一按 `Manifest@HashAlgorithm` 和 `File@Hash` 校验。压缩整包还按 `Size` 和已声明的 `RawHash`、`RawHashAlgorithm` 校验下载物，这些字段不用于补丁。
+- `Base/File@Sha256`、`Patch/File@Sha256` 和外层 `File@Sha256` 是必填描述字段。构建器检查 64 位十六进制格式，拒绝全为同一字符的占位值。清单算法为 SHA256 时，外层 `Sha256` 必须与 `Hash` 一致。增量处理不计算基包、补丁或成品的内容哈希，成品交给统一校验步骤处理。
 - 既有内容哈希须为 CRC32C 或 SHA256，并声明完整下载大小；不支持 ZIP 目录、嵌套 PATCH 或不小于完整下载的补丁。补丁不另包压缩。
 - 补丁有自己的 `Patch/File/Sources`：至少一条，可混用 HTTP/BT，可重复同一种类型，不用跟完整文件的传输方式一致。按 XML 声明顺序逐个试；上例完整包走 HTTP，补丁先走 BT，再走两个 HTTP 镜像。
-- 每个镜像必须提供**同一份补丁字节**，统一用 `Patch/File@Size` 和 `@Sha256` 校验；BT 的 URL 指向 `.torrent`，校验的是下载到的补丁，不是种子文件。单个镜像失败或校验不通过时尝试下一条；没有其他可用补丁时回退到完整包。
+- 每个镜像必须提供**同一份补丁字节**，共用 `Patch/File` 的描述。`Patch/File@Size` 描述补丁长度，BT 地址指向的 `.torrent` 文件大小与此无关。镜像下载失败、合成失败或成品校验不通过时按序尝试下一条镜像，镜像耗尽后继续外层的下一条来源。
 - BT 种子内补丁的文件名（不含目录）须与 `Patch/File/FileName` 匹配。推荐单文件种子；多文件种子中应只有一个同名文件。Metadata 构建只检查地址，不下载种子；客户端下载时查找该文件。
 - 基包路径、基包名和补丁名不得使用 Windows 保留名；补丁 URL 必须是无凭据的 HTTP(S) 地址。
 - 通用 `ManifestFileEntry.Sources` 仍只供完整下载使用。结构化 PATCH 可从 `ManifestFileEntry.Raw` 中读取；不支持或无基包时，可照旧使用 HTTP/BT。

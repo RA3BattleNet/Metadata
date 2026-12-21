@@ -104,6 +104,46 @@ public class ManifestPatchTests
             .Should().Equal(patches.Select(source => ((string?)source.Attribute("Type"), (string?)source.Attribute("Url"))));
     }
 
+    [TestMethod]
+    public void Build_PreservesInterleavedSourcesAndLargerPatchFirst()
+    {
+        using var workspace = new Workspace();
+        workspace.AddPatch(file =>
+        {
+            file.SetAttributeValue("RawHash", "ACE01234");
+            var sources = file.Element("Sources")!;
+            var larger = new XElement(sources.Elements("Source").Last());
+            var basis = larger.Element("Base")!.Element("File")!;
+            basis.Element("FileName")!.Value = "example-v0.big";
+            basis.SetAttributeValue("Sha256", "F" + BaseHash[1..]);
+            var patch = larger.Element("Patch")!.Element("File")!;
+            patch.SetAttributeValue("Size", 42);
+            patch.SetAttributeValue("Sha256", "0" + PatchHash[1..]);
+            patch.Element("Sources")!.ReplaceNodes(Mirror("BT", "older", 0), Mirror("HTTP", "older", 1));
+            sources.AddFirst(larger);
+            sources.Add(Mirror("BT", "full", 1));
+        });
+
+        MetadataBuilder.Build(workspace.Source, workspace.Output);
+
+        var leafPath = Path.Combine(workspace.Output, "mod-v2.xml");
+        var expected = XDocument.Load(Path.Combine(workspace.Source, "mod-v2.xml")).Descendants("Sources").First();
+        var published = XDocument.Load(leafPath).Descendants("Sources").First();
+        XNode.DeepEquals(expected, published).Should().BeTrue();
+        var id = MetadataReader.Read(Path.Combine(workspace.Output, "metadata.xml")).Root.Mods().Single().Packages.Single().ManifestId!;
+        var typed = MetadataReader.Read(leafPath, new MetadataSourceOptions { SourceRoot = workspace.Output })
+            .Root.ManifestRegistration(id)!.ToManifestEntry().Files.Single();
+        var raw = typed.Raw.Find("Sources")!.Children;
+        raw.Select(source => source.Get("Type")).Should().Equal(["PATCH", "HTTP", "PATCH", "BT"]);
+        raw.Where(source => source.Get("Type") == "PATCH").Select(source => source.Find("Patch")!.Find("File")!.Get("Size"))
+            .Should().Equal(["42", "6"]);
+        typed.Sources.Select(source => source.Type).Should().Equal(["HTTP", "BT"]);
+        typed.Hash.Should().Be("3507CD54");
+        typed.RawHash.Should().Be("ACE01234");
+        typed.RawHashAlgorithm.Should().Be("CRC32C");
+        typed.Raw.Get("Sha256").Should().Be(TargetHash);
+    }
+
     private static XElement Mirror(string type, string role, int index)
         => new("Source", new XAttribute("Type", type),
             new XAttribute("Url", $"https://{role}{index}.example.invalid/{role}{(type == "BT" ? ".torrent" : ".bin")}"));
@@ -114,6 +154,9 @@ public class ManifestPatchTests
     [DataRow("patch-name", "需要安全的 FileName")]
     [DataRow("big-patch", "小于完整下载")]
     [DataRow("bad-target-hash", "File@Sha256", DisplayName = "Bad target SHA-256")]
+    [DataRow("bad-base-hash", "Base/File")]
+    [DataRow("bad-patch-hash", "Patch/File")]
+    [DataRow("inconsistent-target-hash", "File@Sha256 与旧 File@Hash 不一致")]
     [DataRow("no-full", "至少一个 HTTP/BT")]
     [DataRow("wrong-case", "Algorithm=\"HDiffPatch\"")]
     [DataRow("duplicate", "基包路径和哈希重复")]
@@ -147,6 +190,12 @@ public class ManifestPatchTests
                 case "patch-name": patch.Element("FileName")!.Value = "../patch.hdiff"; break;
                 case "big-patch": patch.SetAttributeValue("Size", 320); break;
                 case "bad-target-hash": file.SetAttributeValue("Sha256", "1234"); break;
+                case "bad-base-hash": basis.SetAttributeValue("Sha256", "G" + BaseHash[1..]); break;
+                case "bad-patch-hash": patch.SetAttributeValue("Sha256", new string('0', 64)); break;
+                case "inconsistent-target-hash":
+                    file.Parent!.SetAttributeValue("HashAlgorithm", "SHA256");
+                    file.SetAttributeValue("Hash", BaseHash);
+                    break;
                 case "no-full": sources.Elements("Source").First().Remove(); break;
                 case "wrong-case": delta.SetAttributeValue("Algorithm", "hdiffpatch"); break;
                 case "duplicate": sources.Add(new XElement(delta)); break;
