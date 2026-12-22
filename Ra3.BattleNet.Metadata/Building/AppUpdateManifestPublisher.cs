@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -85,7 +86,7 @@ internal static class AppUpdateManifestPublisher
         foreach (var name in new[] { "BaseUrl", "FallbackBaseUrl", "DisplayName" })
             projected.SetAttributeValue(name, (string?)kind.Attribute(name));
 
-        ValidateFull(manifest, manifestId);
+        ValidateFull(manifest, manifestId, id);
         var full = new XElement("Source", new XAttribute("Type", "FULL"));
         manifest.Add((string?)kind.Attribute(OrderAttribute) switch
         {
@@ -98,23 +99,75 @@ internal static class AppUpdateManifestPublisher
     }
 
     // FULL 只引用原 File 表。不能把缺少有效完整下载或下载物彼此覆盖的清单标记为可用。
-    private static void ValidateFull(XElement manifest, string manifestId)
+    private static void ValidateFull(XElement manifest, string manifestId, string? appId)
     {
         var files = manifest.Elements("File").ToArray();
-        if (files.Length == 0 || (string?)manifest.Attribute("HashAlgorithm") is not (null or "CRC32C" or "SHA256"))
+        var algorithm = (string?)manifest.Attribute("HashAlgorithm");
+        if (files.Length == 0 || algorithm is not (null or "CRC32C" or "SHA256"))
             throw Invalid($"清单 '{manifestId}' 的 FULL 需要含 CRC32C 或 SHA256 的完整文件");
+        if (string.Equals(appId, "content", StringComparison.OrdinalIgnoreCase))
+        {
+            if (files.Any(file => !InstallName(file).EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 内容完整包的每个文件都应解压为 ZIP");
+        }
+        else if (files.Count(file => InstallName(file).EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) != 1)
+        {
+            throw Invalid($"清单 '{manifestId}' 的 FULL 桌面安装包必须恰好包含一个安装器");
+        }
+
+        var hashLength = algorithm == "SHA256" ? 64 : 8;
         var downloads = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var root = Path.Combine(Path.GetTempPath(), "ra3-metadata-full-output");
+        var rootPrefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         foreach (var file in files)
         {
-            var name = (string?)file.Attribute("DownloadName") ?? (string?)file.Element("FileName");
-            if (string.IsNullOrWhiteSpace(name) || !downloads.Add(name))
-                throw Invalid($"清单 '{manifestId}' 的 FULL 下载文件名缺失或重复：{name}");
+            var installName = InstallName(file);
+            var downloadName = (string?)file.Attribute("DownloadName") ?? installName;
+            if (!IsFileName(installName))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 安装文件名无效：{installName}");
+            if (!IsFileName(downloadName) || !downloads.Add(downloadName))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 下载文件名无效或重复：{downloadName}");
+            var relativePath = (string?)file.Element("RelativePath") ?? string.Empty;
+            var output = OutputPath(root, rootPrefix, relativePath, installName);
+            if (output is null || !outputs.Add(output))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 安装输出路径越出目录或重复：{relativePath}/{installName}");
+            var hash = (string?)file.Attribute("Hash");
+            if (!long.TryParse((string?)file.Attribute("Size"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var size) || size <= 0
+                || hash is null || hash.Length != hashLength || !hash.All(char.IsAsciiHexDigit)
+                || (string?)file.Attribute("Compression") is not (null or "zstd"))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 文件缺少有效的大小、哈希或压缩方式：{installName}");
             var mirrors = file.Elements("Sources").Elements("Source").ToArray();
-            if (file.Attribute("Size") == null || string.IsNullOrWhiteSpace((string?)file.Attribute("Hash"))
-                || (string?)file.Attribute("Compression") is not (null or "zstd")
-                || mirrors.Length == 0 || mirrors.Any(s => (string?)s.Attribute("Type") is not ("HTTP" or "BT")
-                    || !Uri.TryCreate((string?)s.Attribute("Url"), UriKind.Absolute, out var uri) || !IsHttp(uri)))
-                throw Invalid($"清单 '{manifestId}' 的 FULL 需要每个 File 含大小、哈希和无凭据的 HTTP/BT 来源");
+            if (mirrors.Length == 0 || mirrors.Any(s =>
+            {
+                var type = (string?)s.Attribute("Type");
+                var url = (string?)s.Attribute("Url");
+                return type is not ("HTTP" or "BT")
+                    || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsHttp(uri)
+                    || type == "BT" && !url!.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase);
+            }))
+                throw Invalid($"清单 '{manifestId}' 的 FULL 需要每个 File 含无凭据的 HTTP/BT 来源，BT 地址必须以 .torrent 结尾");
+        }
+    }
+
+    private static string InstallName(XElement file) => (string?)file.Element("FileName") ?? string.Empty;
+
+    private static bool IsFileName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name is not ("." or "..")
+        && name.IndexOfAny(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) < 0;
+
+    private static string? OutputPath(string root, string rootPrefix, string relativePath, string fileName)
+    {
+        try
+        {
+            var relative = relativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar)
+                .Trim(Path.DirectorySeparatorChar);
+            var output = Path.GetFullPath(Path.Combine(root, relative, fileName));
+            return output.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ? output : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
         }
     }
 

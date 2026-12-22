@@ -188,12 +188,14 @@ public class AppUpdateManifestTests
     }
 
     [TestMethod]
-    [DataRow("empty")]
-    [DataRow("missing-size")]
-    [DataRow("duplicate-download")]
-    [DataRow("credentials")]
-    [DataRow("relative-bt")]
-    public void Build_RejectsFullWithoutAUsableFileList(string error)
+    [DataRow("empty", "FULL 需要含 CRC32C 或 SHA256 的完整文件")]
+    [DataRow("missing-size", "FULL 文件缺少有效的大小、哈希或压缩方式")]
+    [DataRow("duplicate-download", "FULL 下载文件名无效或重复")]
+    [DataRow("credentials", "FULL 需要每个 File 含无凭据的 HTTP/BT 来源")]
+    [DataRow("relative-bt", "FULL 需要每个 File 含无凭据的 HTTP/BT 来源")]
+    [DataRow("none-algorithm", "FULL 需要含 CRC32C 或 SHA256 的完整文件")]
+    [DataRow("md5-algorithm", "FULL 需要含 CRC32C 或 SHA256 的完整文件")]
+    public void Build_RejectsFullWithoutAUsableFileList(string error, string message)
     {
         using var workspace = new TestWorkspace();
         workspace.SelectApp();
@@ -207,7 +209,9 @@ public class AppUpdateManifestTests
                 case "missing-size": file.Attribute("Size")!.Remove(); break;
                 case "duplicate-download":
                     var extra = new XElement(file);
+                    extra.Element("FileName")!.Value = "readme.txt";
                     extra.Element("RelativePath")!.Value = "extra";
+                    extra.SetAttributeValue("DownloadName", "TestApp_Setup.exe");
                     manifest.Add(extra);
                     break;
                 case "credentials": source.SetAttributeValue("Url", "https://user@example.test/setup.exe"); break;
@@ -215,12 +219,169 @@ public class AppUpdateManifestTests
                     source.SetAttributeValue("Type", "BT");
                     source.SetAttributeValue("Url", "relative.torrent");
                     break;
+                case "none-algorithm":
+                    manifest.SetAttributeValue("HashAlgorithm", "None");
+                    file.Attribute("Hash")!.Remove();
+                    break;
+                case "md5-algorithm":
+                    manifest.SetAttributeValue("HashAlgorithm", "MD5");
+                    file.SetAttributeValue("Hash", "0123456789ABCDEF0123456789ABCDEF");
+                    break;
                 default: Assert.Fail("Unknown mutation"); break;
             }
         });
         var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
-        build.Should().Throw<InvalidOperationException>().WithMessage("*FULL*");
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*{message}*");
         Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    [DataRow("TestApp", "TestApp.zip", "桌面安装包必须恰好包含一个安装器")]
+    [DataRow("TestApp", "TestApp.msi", "桌面安装包必须恰好包含一个安装器")]
+    [DataRow("content", "TestApp_Setup.exe", "内容完整包的每个文件都应解压为 ZIP")]
+    [DataRow("content", "payload.bin", "内容完整包的每个文件都应解压为 ZIP")]
+    public void Build_RejectsFullWithUnsupportedInstallFiles(string appId, string fileName, string message)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        var leaf = "leaf.xml";
+        if (appId == "content")
+        {
+            workspace.AddContentApp();
+            leaf = "content-leaf.xml";
+        }
+        workspace.EditLeaf(manifest => manifest.Element("File")!.Element("FileName")!.Value = fileName, leaf);
+
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*FULL {message}*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Build_RejectsFullDesktopPackageWithTwoExecutables()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.EditLeaf(manifest =>
+        {
+            var extra = new XElement(manifest.Element("File")!);
+            extra.Element("FileName")!.Value = "Second.exe";
+            extra.Element("RelativePath")!.Value = "tools";
+            manifest.Add(extra);
+        });
+
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage("*FULL 桌面安装包必须恰好包含一个安装器*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    [DataRow("data", "/data")]
+    [DataRow("Data", "/data")]
+    [DataRow("data/sub", "data\\sub")]
+    [DataRow("data", "data/")]
+    [DataRow("data", "DATA/")]
+    [DataRow("data/./sub", "data/sub")]
+    [DataRow("data//sub", "data/sub")]
+    [DataRow("data/../data", "data")]
+    public void Build_RejectsNormalizedDuplicateOutputPaths(string first, string second)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.AddContentApp();
+        workspace.EditLeaf(manifest =>
+        {
+            var file = manifest.Element("File")!;
+            file.Element("RelativePath")!.Value = first;
+            var extra = new XElement(file);
+            extra.SetAttributeValue("DownloadName", "copy.zip.zst");
+            extra.Element("RelativePath")!.Value = second;
+            manifest.Add(extra);
+        }, "content-leaf.xml");
+
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage("*FULL 安装输出路径越出目录或重复*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    [DataRow("data/../../outside")]
+    [DataRow("/../outside")]
+    [DataRow("data/../../../outside")]
+    public void Build_RejectsOutputPathEscapingInstallDirectory(string relativePath)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.EditLeaf(manifest => manifest.Element("File")!.Element("RelativePath")!.Value = relativePath);
+
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage("*FULL 安装输出路径越出目录或重复*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    [DataRow("sub/TestApp_Setup.exe", null, "安装文件名无效")]
+    [DataRow("TestApp_Setup.exe", "..", "下载文件名无效或重复")]
+    [DataRow("TestApp_Setup.exe", "bad:name.bin", "下载文件名无效或重复")]
+    public void Build_RejectsInvalidInstallOrDownloadNames(string fileName, string? downloadName, string message)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.EditLeaf(manifest =>
+        {
+            var file = manifest.Element("File")!;
+            file.Element("FileName")!.Value = fileName;
+            if (downloadName is not null)
+                file.SetAttributeValue("DownloadName", downloadName);
+        });
+
+        var build = () => MetadataBuilder.Build(workspace.Source, workspace.Output);
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*FULL {message}*");
+        Directory.Exists(workspace.Output).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Build_AcceptsContentZipFilesAndDesktopAuxiliaryFiles()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.SelectApp();
+        workspace.AddContentApp();
+        workspace.EditLeaf(manifest =>
+        {
+            var file = manifest.Element("File")!;
+            file.Element("FileName")!.Value = "PartA.zip";
+            file.SetAttributeValue("DownloadName", "PartA.zip.zst");
+            file.SetAttributeValue("Compression", "zstd");
+            var extra = new XElement(file);
+            extra.Element("FileName")!.Value = "PartB.zip";
+            extra.SetAttributeValue("DownloadName", "PartB.zip.zst");
+            extra.Element("Sources")!.Element("Source")!.SetAttributeValue("Url", "https://example.test/part-b.zip.zst");
+            manifest.Add(extra);
+        }, "content-leaf.xml");
+        workspace.EditLeaf(manifest =>
+        {
+            manifest.SetAttributeValue("HashAlgorithm", "SHA256");
+            var file = manifest.Element("File")!;
+            file.SetAttributeValue("Hash", "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF");
+            var extra = new XElement(file);
+            extra.Element("FileName")!.Value = "readme.txt";
+            extra.Element("RelativePath")!.Value = "docs";
+            manifest.Add(extra);
+        });
+
+        MetadataBuilder.Build(workspace.Source, workspace.Output);
+
+        var rootPath = Path.Combine(workspace.Output, "metadata.xml");
+        var root = MetadataReader.Read(rootPath).Root;
+        foreach (var app in root.Applications())
+        {
+            var id = app.Package("1.1")!.ManifestId!;
+            var url = root.ManifestRegistration(id)!.Get("Source")!;
+            var manifest = XDocument.Load(MetadataResourceUri.Resolve(rootPath, url).LocalPath).Root!.Element("Manifest")!;
+            manifest.Elements("File").Should().HaveCount(2);
+            manifest.Elements("Sources").Single().Elements("Source").Select(s => (string?)s.Attribute("Type"))
+                .Should().Contain("FULL");
+        }
     }
 
     [TestMethod]
@@ -306,9 +467,9 @@ public class AppUpdateManifestTests
             xml.Save(path);
         }
 
-        internal void EditLeaf(Action<XElement> edit)
+        internal void EditLeaf(Action<XElement> edit, string file = "leaf.xml")
         {
-            var path = Path.Combine(Source, "apps", "test", "leaf.xml");
+            var path = Path.Combine(Source, "apps", "test", file);
             var xml = XDocument.Load(path);
             edit(xml.Root!.Element("Manifest")!);
             xml.Save(path);
@@ -332,6 +493,7 @@ public class AppUpdateManifestTests
             {
                 var leaf = XDocument.Load(Path.Combine(dir, "leaf.xml"));
                 leaf.Root!.Element("Manifest")!.SetAttributeValue("ID", "content-1.1");
+                leaf.Root!.Element("Manifest")!.Element("File")!.Element("FileName")!.Value = "TestContent.zip";
                 leaf.Save(Path.Combine(dir, "content-leaf.xml"));
                 root.Element("Includes")!.Add(new XElement("Include", new XAttribute("Source", "content-leaf.xml")));
                 content.Descendants("Manifest").Single().Value = "content-1.1";
