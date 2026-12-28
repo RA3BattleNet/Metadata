@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Metadata>
+  <Manifest ID="manifest-1-2" HashAlgorithm="SHA256">
+    <Skudef GameVersion="1.12">
+      <AddBig File="GDI_EVA_1.2.big" />
+    </Skudef>
+    <File Hash="1D9B8EF46A115A320FB5C1CB209B452509EB2B5422BE3DF415B2EEB3A8DE1DDE" Size="46690512">
+      <FileName>GDI_EVA_1.2.big</FileName>
+      <RelativePath>/</RelativePath>
+      <KindOf>MOD;</KindOf>
+      <Sources>
+        <Source Type="HTTP" Url="https://github.com/Dospy-Honor/GDI_EVA/releases/download/v1.2/GDI_EVA_1.2.big" />
+      </Sources>
+    </File>
+  </Manifest>
+</Metadata>

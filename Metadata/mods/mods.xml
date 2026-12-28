@@ -17,6 +17,7 @@
         <Include Source="neuro-eva-ar/neuro-eva-ar.xml" />
         <Include Source="arona-eva/arona-eva.xml" />
         <Include Source="moeva/moeva.xml" />
+        <Include Source="gdi-eva/gdi-eva.xml" />
         <Include Source="rie/rie.xml" />
         <Include Source="olga-eva/olga-eva.xml" />
         <Include Source="keva/keva.xml" />
