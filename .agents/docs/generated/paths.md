@@ -111,6 +111,6 @@
 | `Metadata/apps/` | 一级目录 |
 | `Metadata/mods/` | 一级目录 |
 
-Mod 实体目录（18 个）：`armor-rush`、`arona-eva`、`corona`、`easternloong`、`eisenreich`、`generals2`、`insurrection`、`keva`、`moeva`、`moui`、`neuro-eva`、`neuro-eva-ar`、`olga-eva`、`ra3-censorship-patch`、`remix`、`rie`、`tnw`、`uimod`
+Mod 实体目录（19 个）：`armor-rush`、`arona-eva`、`corona`、`easternloong`、`eisenreich`、`gdi-eva`、`generals2`、`insurrection`、`keva`、`moeva`、`moui`、`neuro-eva`、`neuro-eva-ar`、`olga-eva`、`ra3-censorship-patch`、`remix`、`rie`、`tnw`、`uimod`
 
 Application 实体目录（3 个）：`content`、`ra3battlenet`、`webview2`
