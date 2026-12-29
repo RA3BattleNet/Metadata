@@ -82,6 +82,17 @@
     <xs:attribute name="Current" type="xs:string"/>
     <xs:attribute name="BaseUrl" type="xs:string"/>
     <xs:attribute name="FallbackBaseUrl" type="xs:string"/>
+    <!-- 构建用开关；发布到原叶子清单后从元数据根节点移除。 -->
+    <xs:attribute name="PublishInManifest" type="xs:boolean"/>
+    <!-- 只控制发布到 Manifest 的声明顺序；缺省先看增量。 -->
+    <xs:attribute name="SourceOrder">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="UPDATER FULL"/>
+          <xs:enumeration value="FULL UPDATER"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
   </xs:complexType>
 
   <!-- 一条已发布的更新器清单记录：Source 是清单地址（绝对或相对），
@@ -366,6 +377,12 @@
       <xs:element name="File" type="FileType" minOccurs="0" maxOccurs="unbounded"/>
       <xs:element name="Dependencies" type="DependenciesType" minOccurs="0"/>
       <xs:element name="SubManifest" type="SubManifestType" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="Sources" type="AppSourcesType" minOccurs="0">
+        <xs:unique name="DistinctAppStrategies">
+          <xs:selector xpath="Source"/>
+          <xs:field xpath="@Type"/>
+        </xs:unique>
+      </xs:element>
     </xs:sequence>
     <xs:attribute name="ID" type="xs:string" use="required"/>
     <xs:attribute name="HashAlgorithm" type="HashAlgorithmType"/>
@@ -426,6 +443,8 @@
       <xs:element name="PatchInfo" type="PatchInfoType" minOccurs="0"/>
     </xs:sequence>
     <xs:attribute name="Hash" type="xs:string"/>
+    <xs:attribute name="Sha256" type="xs:string"/>
+    <xs:attribute name="InstalledSize" type="xs:long"/>
     <xs:attribute name="RawHash" type="xs:string"/>
     <xs:attribute name="RawHashAlgorithm" type="RawHashAlgorithmType"/>
     <xs:attribute name="Size" type="xs:long"/>
@@ -458,7 +477,52 @@
     </xs:sequence>
   </xs:complexType>
 
+  <!-- XSD 1.0 cannot select the content model by @Type; the builder enforces the
+       conditional rules for the outer Source (HTTP/BT vs. PATCH). -->
   <xs:complexType name="SourceType">
+    <xs:sequence>
+      <xs:element name="Base" type="PatchBaseType" minOccurs="0"/>
+      <xs:element name="Patch" type="PatchArtifactType" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="Type" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="HTTP"/>
+          <xs:enumeration value="BT"/>
+          <xs:enumeration value="PATCH"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="Url" type="xs:string"/>
+    <xs:attribute name="Algorithm" type="xs:string"/>
+  </xs:complexType>
+
+  <xs:complexType name="PatchBaseType">
+    <xs:sequence><xs:element name="File" type="PatchBaseFileType"/></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PatchBaseFileType">
+    <xs:sequence>
+      <xs:element name="FileName" type="xs:string"/>
+      <xs:element name="RelativePath" type="xs:string"/>
+    </xs:sequence>
+    <xs:attribute name="Sha256" type="xs:string" use="required"/>
+    <xs:attribute name="Size" type="xs:long" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="PatchArtifactType">
+    <xs:sequence><xs:element name="File" type="PatchArtifactFileType"/></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PatchArtifactFileType">
+    <xs:sequence>
+      <xs:element name="FileName" type="xs:string"/>
+      <xs:element name="Sources" type="PatchDownloadSourcesType"/>
+    </xs:sequence>
+    <xs:attribute name="Sha256" type="xs:string" use="required"/>
+    <xs:attribute name="Size" type="xs:long" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="PatchDownloadSourcesType">
+    <xs:sequence><xs:element name="Source" type="PatchDownloadSourceType" maxOccurs="unbounded"/></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="PatchDownloadSourceType">
     <xs:attribute name="Type" use="required">
       <xs:simpleType>
         <xs:restriction base="xs:string">
@@ -468,6 +532,31 @@
       </xs:simpleType>
     </xs:attribute>
     <xs:attribute name="Url" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <!-- 只由构建器根据兼容更新线生成的清单级来源。 -->
+  <xs:complexType name="AppSourcesType">
+    <xs:sequence><xs:element name="Source" type="AppSourceType" minOccurs="2" maxOccurs="2"/></xs:sequence>
+  </xs:complexType>
+  <!-- XSD 1.0 不能按 Type 区分同名元素的属性；发布器从已校验的记录复制 UPDATER，FULL 只写 Type。 -->
+  <xs:complexType name="AppSourceType">
+    <xs:attribute name="Type" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="UPDATER"/>
+          <xs:enumeration value="FULL"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="Version" type="xs:string"/>
+    <xs:attribute name="Source" type="xs:string"/>
+    <xs:attribute name="Hash" type="xs:string"/>
+    <xs:attribute name="Size" type="xs:string"/>
+    <xs:attribute name="ReleaseDate" type="xs:string"/>
+    <xs:attribute name="Commit" type="xs:string"/>
+    <xs:attribute name="DisplayName" type="xs:string"/>
+    <xs:attribute name="BaseUrl" type="xs:string"/>
+    <xs:attribute name="FallbackBaseUrl" type="xs:string"/>
   </xs:complexType>
 
   <xs:complexType name="DependenciesType">

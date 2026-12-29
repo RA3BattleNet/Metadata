@@ -287,7 +287,7 @@ public static class MetadataQueryExtensions
         }
 
         return sourcesNode.Children
-            .Where(c => c.Name == "Source")
+            .Where(c => c.Name == "Source" && c.Get("Type") != "PATCH")
             .Select(source => new ManifestSourceEntry(
                 Type: (source.Get("Type") ?? string.Empty).ToUpperInvariant(),
                 Url: source.Get("Url") ?? string.Empty))
