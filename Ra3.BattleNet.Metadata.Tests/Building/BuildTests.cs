@@ -5,103 +5,115 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Ra3.BattleNet.Metadata.Tests;
 
 [TestClass]
-public class BuildTests
+public static class RepoSample
 {
-    private static string RepoMetadataDir =>
+    internal static string SourceDir =>
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Metadata"));
 
+    private static readonly string Destination = Path.Combine(Path.GetTempPath(), $"metadata-sample-{Guid.NewGuid():N}");
+
+    // Share only the published files. Each test reads its own document.
+    private static readonly Lazy<string> Published = new(() =>
+    {
+        MetadataBuilder.Build(SourceDir, Destination);
+        return Destination;
+    });
+
+    internal static string OutputDir => Published.Value;
+    internal static string XmlPath => Path.Combine(OutputDir, "metadata.xml");
+
+    [AssemblyCleanup]
+    public static void Cleanup()
+    {
+        if (Directory.Exists(Destination))
+            Directory.Delete(Destination, recursive: true);
+    }
+}
+
+[TestClass]
+public class BuildTests
+{
     private static void SeedSchemas(string targetDir)
     {
         Directory.CreateDirectory(targetDir);
         foreach (var name in new[] { SchemaValidator.SourceSchemaFileName, SchemaValidator.PublishSchemaFileName })
         {
-            File.Copy(Path.Combine(RepoMetadataDir, name), Path.Combine(targetDir, name), overwrite: true);
+            File.Copy(Path.Combine(RepoSample.SourceDir, name), Path.Combine(targetDir, name), overwrite: true);
         }
     }
 
     [TestMethod]
     public void Build_RepoSample_FlattensWithoutInclude_AndResolvesIds()
     {
-        var src = RepoMetadataDir;
-        var dst = Path.Combine(Path.GetTempPath(), $"stage-a-{Guid.NewGuid():N}");
+        var src = RepoSample.SourceDir;
+        var dst = RepoSample.OutputDir;
+        var flatPath = RepoSample.XmlPath;
+        File.Exists(flatPath).Should().BeTrue();
 
-        try
+        var text = File.ReadAllText(flatPath);
+        text.Should().NotContain("<Include");
+        text.Should().NotContain("<Includes");
+        text.Should().Contain("SchemaVersion");
+        text.Should().NotMatchRegex(@"\$\{[^}]+\}");
+
+        var loaded = MetadataReader.Read(flatPath).Root;
+        loaded.Get("SchemaVersion").Should().Be("1.0");
+        loaded.Applications().Should().Contain(a => a.Id == "RA3BattleNet");
+        loaded.Mods().Should().Contain(m => m.Id == "Corona");
+
+        // 引用已改写为限定 ID（示例数据里只剩 Mod 带新闻）
+        var modDoc = XDocument.Load(Path.Combine(src, "mods", "corona", "corona.xml"));
+        var modXml = Path.Combine(src, "mods", "corona", "corona.xml");
+        var localContentId = modDoc.Descendants("Mod")
+            .Single(m => m.Attribute("ID")!.Value == "Corona")
+            .Element("Posts")!
+            .Elements("Post").Elements("Contents").Elements("Content")
+            .First(c => string.Equals((string?)c.Attribute("Language"), "zh", StringComparison.OrdinalIgnoreCase))
+            .Value.Trim();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Queue<string>();
+        pending.Enqueue(modXml);
+        XElement? registration = null;
+        string? registrationFile = null;
+        while (pending.Count > 0)
         {
-            MetadataBuilder.Build(src, dst);
-
-            var flatPath = Path.Combine(dst, "metadata.xml");
-            File.Exists(flatPath).Should().BeTrue();
-
-            var text = File.ReadAllText(flatPath);
-            text.Should().NotContain("<Include");
-            text.Should().NotContain("<Includes");
-            text.Should().Contain("SchemaVersion");
-            text.Should().NotMatchRegex(@"\$\{[^}]+\}");
-
-            var loaded = MetadataReader.Read(flatPath).Root;
-            loaded.Get("SchemaVersion").Should().Be("1.0");
-            loaded.Applications().Should().Contain(a => a.Id == "RA3BattleNet");
-            loaded.Mods().Should().Contain(m => m.Id == "Corona");
-
-            // 引用已改写为限定 ID（示例数据里只剩 Mod 带新闻）
-            var modDoc = XDocument.Load(Path.Combine(src, "mods", "corona", "corona.xml"));
-            var modXml = Path.Combine(src, "mods", "corona", "corona.xml");
-            var localContentId = modDoc.Descendants("Mod")
-                .Single(m => m.Attribute("ID")!.Value == "Corona")
-                .Element("Posts")!
-                .Elements("Post").Elements("Contents").Elements("Content")
-                .First(c => string.Equals((string?)c.Attribute("Language"), "zh", StringComparison.OrdinalIgnoreCase))
-                .Value.Trim();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var pending = new Queue<string>();
-            pending.Enqueue(modXml);
-            XElement? registration = null;
-            string? registrationFile = null;
-            while (pending.Count > 0)
+            var file = Path.GetFullPath(pending.Dequeue());
+            if (!seen.Add(file))
+                continue;
+            var doc = XDocument.Load(file);
+            var match = doc.Descendants("Markdown")
+                .SingleOrDefault(m => string.Equals((string?)m.Attribute("ID"), localContentId, StringComparison.Ordinal));
+            if (match != null)
             {
-                var file = Path.GetFullPath(pending.Dequeue());
-                if (!seen.Add(file))
-                    continue;
-                var doc = XDocument.Load(file);
-                var match = doc.Descendants("Markdown")
-                    .SingleOrDefault(m => string.Equals((string?)m.Attribute("ID"), localContentId, StringComparison.Ordinal));
-                if (match != null)
-                {
-                    registration.Should().BeNull("同一入口的 Include 闭包里这条 Content 只能对应一条 Markdown");
-                    registration = match;
-                    registrationFile = file;
-                }
-                foreach (var include in doc.Descendants("Include"))
-                {
-                    var relative = include.Attribute("Source")?.Value;
-                    if (!string.IsNullOrWhiteSpace(relative))
-                        pending.Enqueue(Path.Combine(Path.GetDirectoryName(file)!, relative));
-                }
+                registration.Should().BeNull("同一入口的 Include 闭包里这条 Content 只能对应一条 Markdown");
+                registration = match;
+                registrationFile = file;
             }
-            registration.Should().NotBeNull();
-            var sourceBody = File.ReadAllText(Path.GetFullPath(Path.Combine(
-                Path.GetDirectoryName(registrationFile!)!,
-                registration!.Attribute("Source")!.Value)));
-            var publishedContentId = loaded.Mods().Single(m => m.Id == "Corona").Raw.Find("Posts")!
-                .GetAllElements("Content")
-                .First(c => string.Equals(c.Get("Language"), "zh", StringComparison.OrdinalIgnoreCase))
-                .Value!;
-            MetadataId.LocalId(publishedContentId).Should().Be(localContentId);
-            var markdown = loaded.Markdowns().Single(m => m.Id == publishedContentId);
-            File.ReadAllText(Path.Combine(dst, markdown.Source!.Replace('/', Path.DirectorySeparatorChar)))
-                .Should().Be(sourceBody);
+            foreach (var include in doc.Descendants("Include"))
+            {
+                var relative = include.Attribute("Source")?.Value;
+                if (!string.IsNullOrWhiteSpace(relative))
+                    pending.Enqueue(Path.Combine(Path.GetDirectoryName(file)!, relative));
+            }
+        }
+        registration.Should().NotBeNull();
+        var sourceBody = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(registrationFile!)!,
+            registration!.Attribute("Source")!.Value)));
+        var publishedContentId = loaded.Mods().Single(m => m.Id == "Corona").Raw.Find("Posts")!
+            .GetAllElements("Content")
+            .First(c => string.Equals(c.Get("Language"), "zh", StringComparison.OrdinalIgnoreCase))
+            .Value!;
+        MetadataId.LocalId(publishedContentId).Should().Be(localContentId);
+        var markdown = loaded.Markdowns().Single(m => m.Id == publishedContentId);
+        File.ReadAllText(Path.Combine(dst, markdown.Source!.Replace('/', Path.DirectorySeparatorChar)))
+            .Should().Be(sourceBody);
 
-            var corona = loaded.Mods().Single(m => m.Id == "Corona");
-            var icon = loaded.Images().Single(image => image.Id == corona.Icon);
-            var sourceDoc = XDocument.Load(Path.Combine(src, "mods", "corona", "corona.xml"));
-            var localIconId = sourceDoc.Descendants("Mod").Single().Element("Icon")!.Value;
-            icon.Id.Should().Be(MetadataId.Qualify("mods/corona/corona", localIconId));
-        }
-        finally
-        {
-            if (Directory.Exists(dst))
-                Directory.Delete(dst, recursive: true);
-        }
+        var corona = loaded.Mods().Single(m => m.Id == "Corona");
+        var icon = loaded.Images().Single(image => image.Id == corona.Icon);
+        var sourceDoc = XDocument.Load(Path.Combine(src, "mods", "corona", "corona.xml"));
+        var localIconId = sourceDoc.Descendants("Mod").Single().Element("Icon")!.Value;
+        icon.Id.Should().Be(MetadataId.Qualify("mods/corona/corona", localIconId));
     }
 
     [TestMethod]
@@ -194,40 +206,26 @@ public class BuildTests
     [TestMethod]
     public void Build_RepoSample_TransferAdFlattensForDeclaringAppOnly()
     {
-        var src = RepoMetadataDir;
-        var dst = Path.Combine(Path.GetTempPath(), $"stage-transfer-ad-{Guid.NewGuid():N}");
+        var src = RepoSample.SourceDir;
+        var doc = XDocument.Load(RepoSample.XmlPath);
+        var apps = doc.Root!.Elements("Application").ToList();
 
-        try
-        {
-            MetadataBuilder.Build(src, dst);
+        var ra3 = apps.Single(a => (string?)a.Attribute("ID") == "RA3BattleNet");
+        var declared = XDocument.Load(Path.Combine(src, "apps", "ra3battlenet", "ra3battlenet.xml"))
+            .Descendants("Application").Single(a => (string?)a.Attribute("ID") == "RA3BattleNet")
+            .Element("TransferAd");
+        declared.Should().NotBeNull("测试样本必须声明 TransferAd 才能验证展平");
+        ra3.Element("TransferAd").Should().NotBeNull();
+        // true / false 都合法，只要求展平后与声明值一致
+        bool.TryParse(ra3.Element("TransferAd")!.Value, out _).Should().BeTrue();
+        ra3.Element("TransferAd")!.Value.Should().Be(declared!.Value);
 
-            var doc = XDocument.Load(Path.Combine(dst, "metadata.xml"));
-            var apps = doc.Root!.Elements("Application").ToList();
+        var content = apps.Single(a => (string?)a.Attribute("ID") == "content");
+        content.Element("TransferAd").Should().BeNull("未声明 TransferAd 的应用保持缺失兼容");
 
-            var ra3 = apps.Single(a => (string?)a.Attribute("ID") == "RA3BattleNet");
-            var declared = XDocument.Load(Path.Combine(src, "apps", "ra3battlenet", "ra3battlenet.xml"))
-                .Descendants("Application").Single(a => (string?)a.Attribute("ID") == "RA3BattleNet")
-                .Element("TransferAd");
-            declared.Should().NotBeNull("测试样本必须声明 TransferAd 才能验证展平");
-            ra3.Element("TransferAd").Should().NotBeNull();
-            // true / false 都合法，只要求展平后与声明值一致
-            bool.TryParse(ra3.Element("TransferAd")!.Value, out _).Should().BeTrue();
-            ra3.Element("TransferAd")!.Value.Should().Be(declared!.Value);
-
-            var content = apps.Single(a => (string?)a.Attribute("ID") == "content");
-            content.Element("TransferAd").Should().BeNull("未声明 TransferAd 的应用保持缺失兼容");
-
-            // 展平物继续满足发布 XSD
-            SchemaValidator
-                .ValidateFile(Path.Combine(dst, "metadata.xml"),
-                              Path.Combine(src, SchemaValidator.PublishSchemaFileName))
-                .Should().BeEmpty();
-        }
-        finally
-        {
-            if (Directory.Exists(dst))
-                Directory.Delete(dst, recursive: true);
-        }
+        // 展平物继续满足发布 XSD
+        SchemaValidator.ValidateFile(RepoSample.XmlPath, Path.Combine(src, SchemaValidator.PublishSchemaFileName))
+            .Should().BeEmpty();
     }
 
     [TestMethod]
@@ -393,30 +391,21 @@ public class BuildTests
     [TestMethod]
     public void Build_PreservesSourceSemanticsExceptDeclaredBuildFields()
     {
-        var output = Path.Combine(Path.GetTempPath(), $"build-equivalence-{Guid.NewGuid():N}");
-        try
+        var options = new MetadataSourceOptions { InlineManifests = true };
+        var source = MetadataReader.Read(Path.Combine(RepoSample.SourceDir, "metadata.xml"), options).Document;
+        var published = MetadataReader.Read(RepoSample.XmlPath, options).Document;
+        // 源声明的 SchemaVersion 原样保留，构建不追加版本或修订属性
+        source.Root!.Attribute("SchemaVersion")!.Value.Should().Be("1.0");
+        published.Root!.Attribute("SchemaVersion")!.Value.Should().Be("1.0");
+        published.Root.Attribute("ContentRevision").Should().BeNull();
+        source.Root.Element("Tags")!.Element("Commit")!.Value.Should().Be("${TIMESTAMP}");
+        published.Root.Element("Tags")!.Element("Commit")!.Value.Should()
+            .MatchRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$");
+        foreach (var document in new[] { source, published })
         {
-            var options = new MetadataSourceOptions { InlineManifests = true };
-            var source = MetadataReader.Read(Path.Combine(RepoMetadataDir, "metadata.xml"), options).Document;
-            MetadataBuilder.Build(RepoMetadataDir, output);
-            var published = MetadataReader.Read(Path.Combine(output, "metadata.xml"), options).Document;
-            // 源声明的 SchemaVersion 原样保留，构建不追加版本或修订属性
-            source.Root!.Attribute("SchemaVersion")!.Value.Should().Be("1.0");
-            published.Root!.Attribute("SchemaVersion")!.Value.Should().Be("1.0");
-            published.Root.Attribute("ContentRevision").Should().BeNull();
-            source.Root.Element("Tags")!.Element("Commit")!.Value.Should().Be("${TIMESTAMP}");
-            published.Root.Element("Tags")!.Element("Commit")!.Value.Should()
-                .MatchRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$");
-            foreach (var document in new[] { source, published })
-            {
-                document.Root!.Element("Tags")!.Element("Commit")!.Value = "build-stamp";
-            }
-            MetadataXml.Write(MetadataParser.Load(published)).Should().Be(MetadataXml.Write(MetadataParser.Load(source)));
+            document.Root!.Element("Tags")!.Element("Commit")!.Value = "build-stamp";
         }
-        finally
-        {
-            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
-        }
+        MetadataXml.Write(MetadataParser.Load(published)).Should().Be(MetadataXml.Write(MetadataParser.Load(source)));
     }
 
 }

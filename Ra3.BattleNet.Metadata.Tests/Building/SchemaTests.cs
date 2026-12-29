@@ -13,26 +13,16 @@ public class SchemaTests
     public void Build_SampleTree_PassesSourceAndPublishSchema()
     {
         var src = Path.Combine(RepoRoot, "Metadata");
-        var dst = Path.Combine(Path.GetTempPath(), $"schema-ok-{Guid.NewGuid():N}");
-        try
-        {
-            MetadataBuilder.Build(src, dst);
-            var flat = Path.Combine(dst, "metadata.xml");
-            File.Exists(flat).Should().BeTrue();
+        var flat = RepoSample.XmlPath;
+        File.Exists(flat).Should().BeTrue();
 
-            var publishSchema = Path.Combine(src, SchemaValidator.PublishSchemaFileName);
-            SchemaValidator.ValidateFile(flat, publishSchema).Should().BeEmpty();
+        var publishSchema = Path.Combine(src, SchemaValidator.PublishSchemaFileName);
+        SchemaValidator.ValidateFile(flat, publishSchema).Should().BeEmpty();
 
-            var loaded = MetadataReader.Read(flat).Root;
-            loaded.Applications().Should().Contain(a => a.Id == "RA3BattleNet");
-            loaded.Mods().Should().Contain(m => m.Id == "Corona");
-            loaded.Get("SchemaVersion").Should().NotBeNullOrWhiteSpace();
-        }
-        finally
-        {
-            if (Directory.Exists(dst))
-                Directory.Delete(dst, recursive: true);
-        }
+        var loaded = MetadataReader.Read(flat).Root;
+        loaded.Applications().Should().Contain(a => a.Id == "RA3BattleNet");
+        loaded.Mods().Should().Contain(m => m.Id == "Corona");
+        loaded.Get("SchemaVersion").Should().NotBeNullOrWhiteSpace();
     }
 
     [TestMethod]
@@ -291,28 +281,18 @@ public class SchemaTests
     [TestMethod]
     public void ConsumerParse_CatalogResolvesIdsAndResources()
     {
-        var src = Path.Combine(RepoRoot, "Metadata");
-        var dst = Path.Combine(Path.GetTempPath(), $"parse-{Guid.NewGuid():N}");
-        try
-        {
-            MetadataBuilder.Build(src, dst);
-            var doc = MetadataReader.Read(Path.Combine(dst, "metadata.xml")).Root;
+        var dst = RepoSample.OutputDir;
+        var doc = MetadataReader.Read(RepoSample.XmlPath).Root;
 
-            var app = doc.Catalog().Application("RA3BattleNet");
-            app.Should().NotBeNull();
-            app!.Packages.Should().NotBeEmpty();
-            var manifestId = app.Packages[0].ManifestId;
-            manifestId.Should().NotBeNullOrWhiteSpace();
+        var app = doc.Catalog().Application("RA3BattleNet");
+        app.Should().NotBeNull();
+        app!.Packages.Should().NotBeEmpty();
+        var manifestId = app.Packages[0].ManifestId;
+        manifestId.Should().NotBeNullOrWhiteSpace();
 
-            var reg = doc.GetAllElements("Manifest").First(m => m.Get("ID") == manifestId);
-            var rel = reg.Get("Source")!;
-            rel.Replace('\\', '/').Should().Contain("manifests/");
-            File.Exists(Path.Combine(dst, rel.Replace('/', Path.DirectorySeparatorChar))).Should().BeTrue();
-        }
-        finally
-        {
-            if (Directory.Exists(dst))
-                Directory.Delete(dst, recursive: true);
-        }
+        var reg = doc.GetAllElements("Manifest").First(m => m.Get("ID") == manifestId);
+        var rel = reg.Get("Source")!;
+        rel.Replace('\\', '/').Should().Contain("manifests/");
+        File.Exists(Path.Combine(dst, rel.Replace('/', Path.DirectorySeparatorChar))).Should().BeTrue();
     }
 }

@@ -27,53 +27,43 @@ public class PublishSurfaceTests
     public void Build_RepoSample_OutputHasOnlyFlattenedAndReferencedResources()
     {
         var src = RepoMetadataDir;
-        var dst = Path.Combine(Path.GetTempPath(), $"publish-repo-{Guid.NewGuid():N}");
+        var dst = RepoSample.OutputDir;
 
-        try
+        // 展平数据 + 入口
+        File.Exists(Path.Combine(dst, "metadata.xml")).Should().BeTrue();
+        File.ReadAllText(Path.Combine(dst, "metadata.xml")).Should().NotContain("<Include");
+
+        // 被引用资源都在
+        var loaded = MetadataReader.Read(Path.Combine(dst, "metadata.xml")).Root;
+        foreach (var image in loaded.Images().Where(image => image.Source is not null))
         {
-            MetadataBuilder.Build(src, dst);
-
-            // 展平数据 + 入口
-            File.Exists(Path.Combine(dst, "metadata.xml")).Should().BeTrue();
-            File.ReadAllText(Path.Combine(dst, "metadata.xml")).Should().NotContain("<Include");
-
-            // 被引用资源都在
-            var loaded = MetadataReader.Read(Path.Combine(dst, "metadata.xml")).Root;
-            foreach (var image in loaded.Images().Where(image => image.Source is not null))
-            {
-                var relative = image.Source!.Replace('/', Path.DirectorySeparatorChar);
-                File.ReadAllBytes(Path.Combine(dst, relative))
-                    .Should().Equal(File.ReadAllBytes(Path.Combine(src, relative)));
-            }
-            foreach (var manifest in loaded.GetAllElements("Manifest").Where(m => m.Get("Source") is not null))
-            {
-                var relative = manifest.Get("Source")!.Replace('/', Path.DirectorySeparatorChar);
-                File.Exists(Path.Combine(dst, relative)).Should().BeTrue($"登记清单必须进发布物: {relative}");
-                File.Exists(Path.Combine(src, relative)).Should().BeTrue();
-            }
-
-            // _redirects 自动带出
-            File.Exists(Path.Combine(dst, "_redirects")).Should().BeTrue();
-
-            // editor.html 原样带出
-            var editorSource = Path.Combine(src, "editor.html");
-            var editorOutput = Path.Combine(dst, "editor.html");
-            File.Exists(editorOutput).Should().BeTrue();
-            File.ReadAllBytes(editorOutput).Should().Equal(File.ReadAllBytes(editorSource));
-
-            // 发布面不含源树资产
-            Directory.GetFiles(dst, "*.xsd", SearchOption.AllDirectories).Should().BeEmpty();
-            Directory.Exists(Path.Combine(dst, "Templates")).Should().BeFalse();
-            File.Exists(Path.Combine(dst, "mods", "mods.xml")).Should().BeFalse();
-            File.Exists(Path.Combine(dst, "mods", "corona", "corona.xml")).Should().BeFalse();
-            File.Exists(Path.Combine(dst, "apps", "apps.xml")).Should().BeFalse();
-            File.Exists(Path.Combine(dst, "apps", "ra3battlenet", "ra3battlenet.xml")).Should().BeFalse();
+            var relative = image.Source!.Replace('/', Path.DirectorySeparatorChar);
+            File.ReadAllBytes(Path.Combine(dst, relative))
+                .Should().Equal(File.ReadAllBytes(Path.Combine(src, relative)));
         }
-        finally
+        foreach (var manifest in loaded.GetAllElements("Manifest").Where(m => m.Get("Source") is not null))
         {
-            if (Directory.Exists(dst))
-                Directory.Delete(dst, recursive: true);
+            var relative = manifest.Get("Source")!.Replace('/', Path.DirectorySeparatorChar);
+            File.Exists(Path.Combine(dst, relative)).Should().BeTrue($"登记清单必须进发布物: {relative}");
+            File.Exists(Path.Combine(src, relative)).Should().BeTrue();
         }
+
+        // _redirects 自动带出
+        File.Exists(Path.Combine(dst, "_redirects")).Should().BeTrue();
+
+        // editor.html 原样带出
+        var editorSource = Path.Combine(src, "editor.html");
+        var editorOutput = Path.Combine(dst, "editor.html");
+        File.Exists(editorOutput).Should().BeTrue();
+        File.ReadAllBytes(editorOutput).Should().Equal(File.ReadAllBytes(editorSource));
+
+        // 发布面不含源树资产
+        Directory.GetFiles(dst, "*.xsd", SearchOption.AllDirectories).Should().BeEmpty();
+        Directory.Exists(Path.Combine(dst, "Templates")).Should().BeFalse();
+        File.Exists(Path.Combine(dst, "mods", "mods.xml")).Should().BeFalse();
+        File.Exists(Path.Combine(dst, "mods", "corona", "corona.xml")).Should().BeFalse();
+        File.Exists(Path.Combine(dst, "apps", "apps.xml")).Should().BeFalse();
+        File.Exists(Path.Combine(dst, "apps", "ra3battlenet", "ra3battlenet.xml")).Should().BeFalse();
     }
 
     [TestMethod]

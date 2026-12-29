@@ -82,27 +82,15 @@ public class MetadataTests
     [TestMethod]
     public void BuildThenLoad_RepoSample_AppAndModResolve()
     {
-        var src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Metadata"));
-        var dst = Path.Combine(Path.GetTempPath(), $"load-repo-{Guid.NewGuid():N}");
+        // 本地测试链路：Build(源仓) → Load(展平缓存)，与生产 URL 同一套解析
+        var metadata = MetadataReader.Read(RepoSample.XmlPath).Root;
 
-        try
-        {
-            // 本地测试链路：Build(源仓) → Load(展平缓存)，与生产 URL 同一套解析
-            MetadataBuilder.Build(src, dst);
-            var metadata = MetadataReader.Read(Path.Combine(dst, "metadata.xml")).Root;
+        var corona = metadata.Mods().Single(m => m.Id == "Corona");
+        corona.Version.Should().Be("3.259");
+        corona.Packages.Should().NotBeEmpty();
+        corona.Icon.Should().Contain("/");
 
-            var corona = metadata.Mods().Single(m => m.Id == "Corona");
-            corona.Version.Should().Be("3.259");
-            corona.Packages.Should().NotBeEmpty();
-            corona.Icon.Should().Contain("/");
-
-            var app = metadata.Catalog().Application("RA3BattleNet");
-            app.Should().NotBeNull();
-        }
-        finally
-        {
-            if (Directory.Exists(dst))
-                Directory.Delete(dst, recursive: true);
-        }
+        var app = metadata.Catalog().Application("RA3BattleNet");
+        app.Should().NotBeNull();
     }
 }

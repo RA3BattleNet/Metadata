@@ -246,26 +246,15 @@ public class ManifestParseTests
     [TestMethod]
     public void ManifestRegistration_ResolvesRegisteredId_AndNullWhenMissing()
     {
-        var src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Metadata"));
-        var dst = Path.Combine(Path.GetTempPath(), $"manifest-reg-{Guid.NewGuid():N}");
-        try
-        {
-            MetadataBuilder.Build(src, dst);
-            var root = MetadataReader.Read(Path.Combine(dst, "metadata.xml")).Root;
+        var root = MetadataReader.Read(RepoSample.XmlPath).Root;
 
-            var registered = root.GetAllElements("Manifest")
-                .First(m => !string.IsNullOrWhiteSpace(m.Get("ID")) && !string.IsNullOrWhiteSpace(m.Get("Source")));
-            var found = root.ManifestRegistration(registered.Get("ID")!);
-            found.Should().BeSameAs(registered);
-            found!.Get("Source")!.Replace('\\', '/').Should().Contain("manifests/");
+        var registered = root.GetAllElements("Manifest")
+            .First(m => !string.IsNullOrWhiteSpace(m.Get("ID")) && !string.IsNullOrWhiteSpace(m.Get("Source")));
+        var found = root.ManifestRegistration(registered.Get("ID")!);
+        found.Should().BeSameAs(registered);
+        found!.Get("Source")!.Replace('\\', '/').Should().Contain("manifests/");
 
-            root.ManifestRegistration("no-such-manifest").Should().BeNull();
-        }
-        finally
-        {
-            if (Directory.Exists(dst))
-                Directory.Delete(dst, recursive: true);
-        }
+        root.ManifestRegistration("no-such-manifest").Should().BeNull();
     }
 
     private static Metadata LoadInlineManifest(string xml)

@@ -12,13 +12,6 @@ public class QueryApiTests
     private static string RepoMetadataDir =>
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Metadata"));
 
-    private static Metadata LoadFlattened(out string outputDir)
-    {
-        outputDir = Path.Combine(Path.GetTempPath(), $"query-api-{Guid.NewGuid():N}");
-        MetadataBuilder.Build(RepoMetadataDir, outputDir);
-        return MetadataReader.Read(Path.Combine(outputDir, "metadata.xml")).Root;
-    }
-
     [TestMethod]
     public void ModsAndApplications_ListEveryEntity_AndComposeWithLinq()
     {
@@ -58,24 +51,17 @@ public class QueryApiTests
     [TestMethod]
     public void Mod_ManifestSource_ResolvesRegisteredLeafManifest()
     {
-        var root = LoadFlattened(out var dst);
-        try
-        {
-            var corona = root.Catalog().Mod("Corona")!;
+        var root = MetadataReader.Read(RepoSample.XmlPath).Root;
+        var corona = root.Catalog().Mod("Corona")!;
 
-            corona.Package().Should().NotBeNull("版本缺省取实体当前版本");
-            var declared = corona.Package()!.ManifestId;
-            declared.Should().NotBeNullOrWhiteSpace();
-            corona.ManifestSource().Replace('\\', '/').Should().Be(
-                root.ManifestRegistration(declared!)!.Get("Source")!.Replace('\\', '/'));
+        corona.Package().Should().NotBeNull("版本缺省取实体当前版本");
+        var declared = corona.Package()!.ManifestId;
+        declared.Should().NotBeNullOrWhiteSpace();
+        corona.ManifestSource().Replace('\\', '/').Should().Be(
+            root.ManifestRegistration(declared!)!.Get("Source")!.Replace('\\', '/'));
 
-            var act = () => corona.ManifestSource("9.9.9");
-            act.Should().Throw<InvalidOperationException>();
-        }
-        finally
-        {
-            Directory.Delete(dst, recursive: true);
-        }
+        var act = () => corona.ManifestSource("9.9.9");
+        act.Should().Throw<InvalidOperationException>();
     }
 
     [TestMethod]
