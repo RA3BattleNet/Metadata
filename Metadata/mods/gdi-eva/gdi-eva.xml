@@ -1,0 +1,31 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Metadata>
+  <Includes>
+    <Include Source="manifests/1.2.xml" />
+  </Includes>
+  <Markdown ID="markdown-introduction-zh" Source="posts/markdown-introduction-zh.md" />
+  <Mod ID="GDI_EVA" IsAddon="true">
+    <CurrentVersion>1.2</CurrentVersion>
+    <DisplayName Language="zh">EVA语音包：GDI_EVA(原版)</DisplayName>
+    <DisplayName Language="en">EVA Voice Pack: GDI_EVA (Vanilla)</DisplayName>
+    <Compatibility />
+    <Packages>
+      <Package Version="1.2">
+        <Manifest>manifest-1-2</Manifest>
+      </Package>
+    </Packages>
+    <Posts>
+      <Post Type="introduction" DateTime="2026-12-28T21:10:55+08:00">
+        <Titles>
+          <Title Language="zh">模组介绍</Title>
+        </Titles>
+        <Descriptions>
+          <Description Language="zh">移植了大部分凯恩之怒的EVA语音，还有一部分是AI合成。适用于原版1.12。</Description>
+        </Descriptions>
+        <Contents>
+          <Content Language="zh">markdown-introduction-zh</Content>
+        </Contents>
+      </Post>
+    </Posts>
+  </Mod>
+</Metadata>
