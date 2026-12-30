@@ -28,7 +28,7 @@
         </File>
         <Dependencies>
             <Dll Name="Lyi.dll" KindOf="APPLICATION" Hash="A4A7924F" />
-            <Dll Name="RA3LuaBridge.dll" KindOf="APPLICATION" Hash="DFB60A5A" />
+            <Dll Name="RA3LuaBridge.dll" KindOf="APPLICATION" Hash="0EFF68C6" />
             <Dll Name="EnhancerCorona.dll" KindOf="APPLICATION" Hash="61F43FED" />
         </Dependencies>
     </Manifest>
