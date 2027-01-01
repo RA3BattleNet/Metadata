@@ -5,25 +5,25 @@
     </Tags>
     <Includes>
     </Includes>
-    <Manifest ID="manifest-30" HashAlgorithm="CRC32C">
-        <Skudef GameVersion="1.12">
-            <AddBig File="EisenreichMW_3.0.lyi" />
-            <AddBig File="EisenreichTW_3.0.lyi" />
+    <Manifest ID="manifest-302" HashAlgorithm="CRC32C">
+        <Skudef GameVersion="1.12" FileName="EisenreichMW_3.02.skudef">
+            <AddBig File="EisenreichMW_3.02.lyi" />
+            <AddBig File="EisenreichTW_3.02.lyi" />
         </Skudef>
-        <File Hash="5140F182" Size="1501165154" DownloadName="EisenreichMW_3.0.zst" Compression="zstd">
-            <FileName>EisenreichMW_3.0.lyi</FileName>
+        <File Hash="F32833CA" Size="1533931523" DownloadName="EisenreichMW_3.02.zst" Compression="zstd">
+            <FileName>EisenreichMW_3.02.lyi</FileName>
             <RelativePath>/</RelativePath>
             <KindOf>MOD; ENCRYPTED_FILE;</KindOf>
             <Sources>
-                <Source Type="HTTP" Url="http://object.ra3battle.net/mods/eisenreich/EisenreichMW_3.0.zst" />
+                <Source Type="HTTP" Url="https://object.ra3battle.net/mods/eisenreich/EisenreichMW_3.02.zst" />
             </Sources>
         </File>
-        <File Hash="35BFDA3C" Size="378038593" DownloadName="EisenreichTW_3.0.zst" Compression="zstd">
-            <FileName>EisenreichTW_3.0.lyi</FileName>
+        <File Hash="2CF2DC5D" Size="403461319" DownloadName="EisenreichTW_3.02.zst" Compression="zstd">
+            <FileName>EisenreichTW_3.02.lyi</FileName>
             <RelativePath>/</RelativePath>
             <KindOf>MOD; ENCRYPTED_FILE;</KindOf>
             <Sources>
-                <Source Type="HTTP" Url="http://object.ra3battle.net/mods/eisenreich/EisenreichTW_3.0.zst" />
+                <Source Type="HTTP" Url="https://object.ra3battle.net/mods/eisenreich/EisenreichTW_3.02.zst" />
             </Sources>
         </File>
         <Dependencies>

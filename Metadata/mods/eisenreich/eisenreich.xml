@@ -14,7 +14,7 @@
   <Image ID="Eisenreich-link-moddb" Source="images/link-moddb.webp"/>
   <Markdown ID="intro-zh" Source="posts/introduction-zh.md" />
   <Mod ID="Eisenreich">
-    <CurrentVersion>3.0</CurrentVersion>
+    <CurrentVersion>3.02</CurrentVersion>
     <Icon>Eisenreich-icon</Icon>
     <DisplayName Language="zh">钢铁帝国</DisplayName>
     <DisplayName Language="en">Eisenreich</DisplayName>
@@ -68,9 +68,9 @@
       </Background>
     </Style>
     <Packages>
-      <Package Version="3.0">
-        <ReleaseDate>2026-10-10</ReleaseDate>
-        <Manifest>manifest-30</Manifest>
+      <Package Version="3.02">
+        <ReleaseDate>2027-01-01</ReleaseDate>
+        <Manifest>manifest-302</Manifest>
       </Package>
     </Packages>
     <Posts>
